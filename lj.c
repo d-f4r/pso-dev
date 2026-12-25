@@ -101,10 +101,12 @@ int lj_energy(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_grad
 			energy_gradient_arr_out[3 * j] -= gx;
 			energy_gradient_arr_out[3 * j + 1] -= gy;
 			energy_gradient_arr_out[3 * j + 2] -= gz;
-
-			// calculate the squared gradient norm: ||∇E||² = ∑g²
-			grad_norm_sq += gx * gx + gy * gy + gz * gz;
 		}
+	}
+	// calculate the squared gradient norm: ||∇E||² = ∑g²
+	for (int d = 0; d < 3 * atomn; d++) {
+		double g = energy_gradient_arr_out[d];
+		grad_norm_sq += g * g;
 	}
 	*energy_out = energy;
 	*grad_norm_sq_out = grad_norm_sq;

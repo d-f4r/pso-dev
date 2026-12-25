@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "main.h"
-#include "pso_grad_lj_min.h"
+#include "pso_run.h"
 
 
 #define BUFFER_SIZE 512
