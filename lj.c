@@ -13,8 +13,11 @@ void elem_param_match(char* elem, double* weight, double* sigma, double* epsilon
 		*epsilon = 0.997;
 		*sigma = 3.4;
 		*weight = 39.95;
+		// *epsilon = 1;
+		// *sigma = 1;
+		// *weight = 1;
 	} else {
-		fprintf(stderr, "unsupported element, exiting now\n");
+		fprintf(stderr, "%s is an unsupported element, exiting now\n", elem);
 		exit(1);
 	}
 }
@@ -25,11 +28,13 @@ Constants* precalc_const(Atoms* atoms) {
 	double epsilon, epsilon1, epsilon2; // kj/mol
 	double sigma, sigma1, sigma2; // angstrom
 
-	size_t const_block_size = sizeof(Constants) + (5 * atomn * atomn + atomn) * sizeof(double);
+	size_t const_block_size = sizeof(Constants) + (6 * atomn * atomn + 2 * atomn) * sizeof(double);
 	Constants* const_block = calloc(1, const_block_size);
 
 	double* mem = (double*) (const_block + 1);
 	double* weights_vec = mem; mem += atomn;
+	double* sqrt_weights_vec = mem; mem += atomn;
+	double* weighted_m = mem; mem += atomn * atomn;
 	double* e_m = mem; mem += atomn * atomn;
 	double* s_m = mem; mem += atomn * atomn;
 	double* s2_m = mem; mem += atomn * atomn;
@@ -39,20 +44,13 @@ Constants* precalc_const(Atoms* atoms) {
 	for (int i = 0; i < atomn; i++) {
 		elem_param_match(atoms->types[i], &weight1, &sigma1, &epsilon1);
 		weights_vec[i] = weight1;
+		sqrt_weights_vec[i] = sqrt(weight1);
 
 		for (int j = i; j < atomn; j++) {
-			// if (strcmp(atoms->types[i], atoms->types[j]) == 0) {
-			// 	sigma = sigma1;
-			// 	epsilon = epsilon1;
-			// } else {
-			// 	elem_param_match(atoms->types[j], &weight2, &sigma2, &epsilon2);
-			// 	sigma = (sigma1 + sigma2) / 2;
-			// 	epsilon = sqrt(epsilon1 * epsilon2);
-			// }
 			elem_param_match(atoms->types[j], &weight2, &sigma2, &epsilon2);
 			sigma = (sigma1 + sigma2) / 2;
 			epsilon = sqrt(epsilon1 * epsilon2);
-
+			
 			double sigma_sq = sigma * sigma;
 			double sigma_6 = sigma_sq * sigma_sq * sigma_sq;
 			double sigma_12 = sigma_6 * sigma_6;
@@ -63,6 +61,8 @@ Constants* precalc_const(Atoms* atoms) {
 			int ij = i * atomn + j;
 			int ji = j * atomn + i;
 
+			weighted_m[ij] = 1 / sqrt(weight1 * weight2);
+			weighted_m[ji] = weighted_m[ij];
 			e_m[ij] = epsilon;
 			e_m[ji] = epsilon;
 			s_m[ij] = sigma;
@@ -77,6 +77,8 @@ Constants* precalc_const(Atoms* atoms) {
 		}
 	}
 	const_block->weights_vec = weights_vec;
+	const_block->sqrt_weights_vec = sqrt_weights_vec;
+	const_block->weighted_m = weighted_m;
 	const_block->e_m = e_m;
 	const_block->s_m = s_m;
 	const_block->s2_m = s2_m;
@@ -206,6 +208,14 @@ int lennard_jones(
 	return 1;
 }
 
+double dot(const int n, const double* vec1, const int inc1, const double* vec2, const int inc2) {
+	double scalar = 0;
+	for (int i = 0; i < n; i++)
+		scalar += vec1[inc1 * i] * vec2[inc2 * i];
+
+	return scalar;
+}
+
 void calc_com(double* vector_arr, int atomn, double* weights_vec, double mol_weight, double* com_out) {
 	double x = 0, y = 0, z = 0;
 	for (int i = 0; i < atomn; i++) {
@@ -284,7 +294,7 @@ void kabsch_rotation(double* arr_to_rot, int atomn, Kabsch_Arrays* kabsch_block)
 		arr_to_rot[i] = rotated[i];
 }
 
-void calc_inertia_tens_eigv(double* x_p, int atomn, double* weights_vec, double* eigv_out) {
+void it_diag(const double* x_p, const int atomn, const double* weights_vec, double* eigval_out, double* eigenvec_out) {
 	double Ixx = 0, Ixy = 0, Ixz = 0;
 	double Iyx = 0, Iyy = 0, Iyz = 0;
 	double Izx = 0, Izy = 0, Izz = 0;
@@ -302,41 +312,18 @@ void calc_inertia_tens_eigv(double* x_p, int atomn, double* weights_vec, double*
 		Ixy -= m * x * y;
 		Ixz -= m * x * z;
 		Iyz -= m * y * z;
+
 	}
 	Iyx = Ixy;
 	Izx = Ixz;
 	Izy = Iyz;
-
-	double I[9];
-	I[0] = Ixx, I[1] = Ixy, I[2] = Ixz;
-	I[3] = Iyx, I[4] = Iyy, I[5] = Iyz;
-	I[6] = Izx, I[7] = Izy, I[8] = Izz;
+	
+	eigenvec_out[0] = Ixx, eigenvec_out[1] = Ixy, eigenvec_out[2] = Ixz;
+	eigenvec_out[3] = Iyx, eigenvec_out[4] = Iyy, eigenvec_out[5] = Iyz;
+	eigenvec_out[6] = Izx, eigenvec_out[7] = Izy, eigenvec_out[8] = Izz;
 
 	// calc the eigenvalues
-	double x1 = Ixx * Ixx + Iyy * Iyy + Izz * Izz - Ixx * Iyy - Ixx * Izz - Iyy * Izz
-				+ 3 * (Iyx * Iyx + Izx * Izx + Izy * Izy);
-	double x2 = - (2 * Ixx - Iyy - Izz) * (2 * Iyy - Ixx - Izz) * (2 * Izz - Ixx - Iyy)
-				+ 9 * ((2 * Izz - Ixx - Iyy) * Iyx * Iyx + (2 * Iyy - Ixx - Izz) * Izx * Izx
-				+ (2 * Ixx - Iyy - Izz) * Izy * Izy) - 54 * Ixy * Iyz * Izx;
-
-	double root = 4 * x1 * x1 * x1 - x2 * x2;
-	if (root < 0) root = 0;
-	double phi = atan2(sqrt(root), x2);
-
-	double lambda1 = (Ixx + Iyy + Izz - 2 * sqrt(x1) * cos(phi / 3)) / 3;
-	double lambda2 = (Ixx + Iyy + Izz + 2 * sqrt(x1) * cos((phi - M_PI) / 3)) / 3;
-	double lambda3 = (Ixx + Iyy + Izz + 2 * sqrt(x1) * cos((phi + M_PI) / 3)) / 3;
-
-	// sort them
-	if (lambda1 > lambda2) { double t = lambda1; lambda1 = lambda2; lambda2 = t; }
-	if (lambda2 > lambda3) { double t = lambda2; lambda2 = lambda3; lambda3 = t; }
-	if (lambda1 > lambda2) { double t = lambda1; lambda1 = lambda2; lambda2 = t; }
-
-	eigv_out[0] = lambda1;
-	eigv_out[1] = lambda2;
-	eigv_out[2] = lambda3;
-
-	// LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'N', 'U', 3, I, 3, eigv_out);
+	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', 3, eigenvec_out, 3, eigval_out);
 }
 
 double it_eigv_similarity_check(double* coefs_p1, double* coefs_p2) {
@@ -348,4 +335,270 @@ double it_eigv_similarity_check(double* coefs_p1, double* coefs_p2) {
 	rel_norm_sq /= 3;
 
 	return rel_norm_sq;
+}
+
+
+int int_transformation_gen(
+	const int dim,
+	const int atomn,
+	const Constants* const_arr,
+	const double* trans_vec,
+	double* rot_vec_scr,
+	const double* it_eigvec,
+	const double* x,
+	const double* H,
+	double* H_mwc_scr,
+	double* v_scr,
+	double* D_out
+) {
+
+	// first convert the hessian into mass weighted cartesian coordinates
+	for (int i = 0; i < dim; i++) {
+		const int a1 = i / 3;
+		for (int j = i; j < dim; j++) {
+			const int a2 = j / 3;
+			H_mwc_scr[dim * i + j] = H[dim * i + j] * const_arr->weighted_m[atomn * a1 + a2];
+			H_mwc_scr[dim * j + i] = H_mwc_scr[dim * i + j];
+		}
+	}
+
+	// generate the rotational vectors
+	// double rot_vec[3][dim];
+	const double* X = it_eigvec;
+	// get the 3 eigenvectors of the X matrix since LAPACK_ROW_MAJOR returns column vectors
+	// i.e. column k is the k-th principal axis eigenvector
+	const double v0[3] = {X[0], X[3], X[6]};
+	const double v1[3] = {X[1], X[4], X[7]};
+	const double v2[3] = {X[2], X[5], X[8]};
+
+	for (int i = 0; i < atomn; i++) {
+		const double* r_i = &x[3 * i];
+		const double w = const_arr->sqrt_weights_vec[i];
+
+		const double P_ix = dot(3, r_i, 1, v0, 1);
+		const double P_iy = dot(3, r_i, 1, v1, 1);
+		const double P_iz = dot(3, r_i, 1, v2, 1);
+
+		for (int j = 0; j < 3; j++) {
+			rot_vec_scr[0 * dim + 3 * i + j] = (P_iy * v2[j] - P_iz * v1[j]) * w;
+			rot_vec_scr[1 * dim + 3 * i + j] = (P_iz * v0[j] - P_ix * v2[j]) * w;
+			rot_vec_scr[2 * dim + 3 * i + j] = (P_ix * v1[j] - P_iy * v0[j]) * w;
+		}
+	}
+
+	// next step is to normalize them. the translational vectors dot with themselves can never be zero and are done outside of the hotloop.
+	// for linear molecules, bc the eigensolver sorts the eigenvecs/eigenvals, the scalar product of the 1st rotational vector will be 0
+	// (P_iy = P_iz = 0) so only rot_vec[0] gets dropped
+	int extn = 6;
+	int rotn = 0;
+	for (int j = 0; j < 3; j++) {
+		const double vj_dot_vj = dot(dim, &rot_vec_scr[dim * j], 1, &rot_vec_scr[dim * j], 1);
+		if (fabs(vj_dot_vj) < 1E-10) {
+			extn = 5;
+			rotn = 1;
+			continue;
+		}
+		const double scalar = 1 / sqrt(vj_dot_vj);
+		for (int d = 0; d < dim; d++)
+			rot_vec_scr[dim * j + d] *= scalar;
+	}
+
+	/* up next is MGS orthogonalization. starting from n given vectors v₁, ..., vₙ i need to find vectors n orthogonal u₁, ..., uₙ vectors
+	   with a standard inner product. to do that, i remove components along the direction of vector uₖ for the rest of the vectors (> k)
+	   while starting by removing the component along the direction of v₁ from all the other vectors
+
+	   the vectors vₖ could be the external (translational and rotational) vectors + the remaining dim - extn but this risks a direction
+	   not being accounted for, so i start with all the dim vectors + the external while cutting off the loop as soon as dim vectors are
+	   generated
+	*/
+
+	// double v[(extn + dim) * dim];
+	double* ptr = v_scr;
+	memcpy(ptr, trans_vec, 3 * dim * sizeof(double)); 							ptr += 3 * dim;
+	memcpy(ptr, &rot_vec_scr[dim * rotn], (extn - 3) * dim * sizeof(double)); 	ptr += (extn - 3) * dim;
+	memset(ptr, 0, dim * dim * sizeof(double));
+	for (int d = 0; d < dim; d++) {
+		ptr[dim * d + d] = 1;
+	}
+
+	// D is u
+	int vecn = 0;
+	for (int i = 0; i < extn + dim && vecn < dim; i++) {
+		const double norm_sq = dot(dim, &v_scr[dim * i], 1, &v_scr[dim * i], 1);
+		if (norm_sq < 1E-10) continue;
+
+		// D needs to be orthonormal so normalization goes here:
+		const double inv_norm = 1 / sqrt(norm_sq);
+		for (int d = 0; d < dim; d++) {
+			v_scr[dim * i + d] *= inv_norm;
+			D_out[dim * vecn + d] = v_scr[dim * i + d];
+		}
+		vecn++;
+
+		// subtruct the components along the direction of uₖ from all the remaining uᵢ vectors
+		for (int k = i + 1; k < extn + dim; k++) {
+			const double proj = dot(dim, &v_scr[dim * k], 1, &v_scr[dim * i], 1);
+			for (int d = 0; d < dim; d++)
+				v_scr[dim * k + d] -= proj * v_scr[dim * i + d];
+		}
+	}
+	const int intn = dim - extn;
+
+	return intn;
+}
+
+void PRFO_step(
+	const int dim,
+	const int intn,
+	const int saddlen,
+	const Constants* const_arr,
+	const double* g,
+	const double* H_eigval_int,
+	const double* H_eigvec_int,
+	const double* D_int,
+	double* g_mwc_scr,
+	double* f_scr,
+	double* k_mode_m_scr,
+	double* i_mode_m_scr,
+	double* prfo_step_out
+) {
+	// ---[ calculation of PRFO step ]------------------------------
+
+	// first project the external vibrational modes out of the gradient vector.
+	// to do that, the gradient will also need to be in mass weighted cartesians bc the transformation matrix also is.
+	// btw force vector is f = - ∇E
+	for (int d = 0; d < dim; d++) {
+		g_mwc_scr[d] = g[d] / const_arr->sqrt_weights_vec[d / 3];
+	}
+
+	cblas_dgemv(CblasRowMajor, CblasNoTrans, intn, dim, -1, D_int, dim, g_mwc_scr, 1, 0, f_scr, 1);
+	
+	// then contruct the 2 partitioned matrices
+	const int m_modesn = saddlen;
+	const int n_modesn = intn - m_modesn;
+	const int ldk = m_modesn + 1;
+	const int ldi = n_modesn + 1;
+	// double k_mode_m[ldk * ldk];
+	// double i_mode_m[ldi * ldi];
+	memset(k_mode_m_scr, 0, ldk * ldk * sizeof(double));
+	memset(i_mode_m_scr, 0, ldi * ldi * sizeof(double));
+
+	double k_uTf[m_modesn];
+	for (int k = 0; k < m_modesn; k++) {
+		const double uT_k_dot_f = dot(intn, &H_eigvec_int[k], intn, f_scr, 1);
+		k_mode_m_scr[ldk * k + k] = H_eigval_int[k];
+		k_mode_m_scr[ldk * k + ldk - 1] = - uT_k_dot_f;
+		k_mode_m_scr[ldk * (ldk - 1) + k] = - uT_k_dot_f;
+		k_uTf[k] = uT_k_dot_f;
+	}
+
+	double i_uTf[n_modesn];
+	for (int i = 0; i < intn - m_modesn; i++) {
+		const double uT_i_dot_f = dot(intn, &H_eigvec_int[i + m_modesn], intn, f_scr, 1);
+		i_mode_m_scr[ldi * i + i] = H_eigval_int[i + m_modesn];
+		i_mode_m_scr[ldi * i + ldi - 1] = - uT_i_dot_f;
+		i_mode_m_scr[ldi * (ldi - 1) + i] = - uT_i_dot_f;
+		i_uTf[i] = uT_i_dot_f;
+	}
+
+	// next those matrices are diagonalized and the eigenvalues are calculated
+	double k_mode_lambda[ldk];
+	double i_mode_lambda[ldi];
+
+	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'N', 'U', ldk, k_mode_m_scr, ldk, k_mode_lambda);
+	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'N', 'U', ldi, i_mode_m_scr, ldi, i_mode_lambda);
+
+	// γₚ is the largest eigenvalue of the k mode matrix
+	// γₙ is the smallest eigenvalue of the i mode matrix
+	const double gamma_p = k_mode_lambda[m_modesn];
+	const double gamma_n = i_mode_lambda[0];
+
+	// now calculate the step and its norm
+	memset(prfo_step_out, 0, intn * sizeof(double));
+
+	for (int k = 0; k < m_modesn; k++) {
+		double num = k_uTf[k];
+		double denom = H_eigval_int[k] - gamma_p;
+		denom = (denom < 1E-12 && denom > -1E-12) ? 1E-12 : denom;
+		double scalar = num / denom;
+		// printf(">> mode-%-3d: num = %18.12f, λₖ = %18.12f, γₚ = %18.12f\n", k + 1, num, H_eigval_int[k], gamma_p);
+		for (int d = 0; d < intn; d++) {
+			double step = scalar * H_eigvec_int[d * intn + k];
+			prfo_step_out[d] += step;
+		}
+	}
+	for (int i = 0; i < intn - m_modesn; i++) {
+		double num = i_uTf[i];
+		double denom = H_eigval_int[i + m_modesn] - gamma_n;
+		denom = (denom < 1E-12 && denom > -1E-12) ? 1E-12 : denom;
+		double scalar = num / denom;
+		// printf(">> mode-%-3d: num = %18.12f, λᵢ = %18.12f, γₙ = %18.12f\n", i + m_modesn + 1, num, H_eigval_int[i + m_modesn], gamma_n);
+		for (int d = 0; d < intn; d++) {
+			double step = scalar * H_eigvec_int[d * intn + i + m_modesn];
+			prfo_step_out[d] += step;
+		}
+	}
+
+	// matrix_print_flat(">> PRFO step:", prfo_step_out, intn, 1);
+}
+
+double calc_avg_sq_cluster_radius(int atomn, int dim, double* x) {
+	double avg_sq_cluster_radius = 0;
+	for (int d = 0; d < dim; d++)
+		avg_sq_cluster_radius += x[d] * x[d];
+	avg_sq_cluster_radius /= atomn;
+
+	return avg_sq_cluster_radius;
+}
+
+void DFS(int atomn, int* adj_m, int* discovered, int vert, int* valid_walkn) {
+	discovered[vert] = 1;
+	(*valid_walkn)++;
+
+	for (int i = 0; i < atomn; i++) {
+		if (adj_m[atomn * vert + i] && discovered[i] == 0)
+			DFS(atomn, adj_m, discovered, i, valid_walkn);
+	}
+}
+
+int dissociation_check(int atomn, double* x, double* s2_m, int* adj_m_scr, int* discovered_scr) {
+
+	// create adjacency matrix
+	for (int i = 0; i < atomn; i++) {
+		int zeroes_count = 0;
+		for (int j = i + 1; j < atomn; j++) {
+			adj_m_scr[atomn * i + j] = 1;
+			adj_m_scr[atomn * j + i] = 1;
+
+			double dx = x[3 * i] - x[3 * j];
+			double dy = x[3 * i + 1] - x[3 * j + 1];
+			double dz = x[3 * i + 2] - x[3 * j + 2];
+			double d = dx * dx + dy * dy + dz * dz;
+
+			if (d > 2.0 * s2_m[atomn * i + j]) {
+				adj_m_scr[atomn * i + j] = 0;
+				adj_m_scr[atomn * j + i] = 0;
+				zeroes_count++;
+			}
+			// printf("[%d, %d] = %d, d² = %f, σ² = %f\n", i, j, adj_m[atomn * i + j], d, s2_m[atomn * i + j]);
+		}
+		// if a row is full of zeroes then that atom is dissociated
+		if (zeroes_count >= atomn - 1)
+			return 1;
+	}
+
+	// that doesnt account for the cluster splitting into multiple clusters tho.
+	// a simple check is to make sure that starting from atom 0, i can hop onto all
+	// the others while only hopping through adjacent atoms
+
+	// ---[ Depth First Search ]------------------------------------
+	memset(discovered_scr, 0, atomn * sizeof(int));
+	int valid_walkn = 0;
+
+	DFS(atomn, adj_m_scr, discovered_scr, 0, &valid_walkn);
+
+	if (valid_walkn != atomn)
+		return 1;
+	// -------------------------------------------------------------
+	return 0;
 }
