@@ -11,7 +11,7 @@ debug := true
 TARGET := executablename
 COMMON_DIR ?= $(HOME)/projects/c-lmao/math-temps
 CC := gcc
-SRCS := main.c $(COMMON_DIR)/universal.c read_write.c pso_run.c lj.c
+SRCS := main.c
 # ===========================================================
 
 ifeq ($(arch), intel)
@@ -28,7 +28,7 @@ else
 endif
 
 ifeq ($(debug), true)
-	CFLAGS := -march=native -fopenmp -std=gnu11 -Wall -Werror -Wno-unused-function -O0 -g -fsanitize=address -MMD
+	CFLAGS := -march=native -fopenmp -std=gnu11 -Wall -Werror -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-variable -O0 -g -fsanitize=address -MMD
 	LDFLAGS += -fsanitize=address
 else
 	CFLAGS := -O3 -march=native -fopenmp -std=gnu11 -Wall -MMD
