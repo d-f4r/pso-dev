@@ -120,7 +120,6 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 	LJ_Const* lj_arr = malloc(sizeof(LJ_Const));
 	precalc_lj_const(atoms, lj_arr);
 
-
 	// init swarm
 	Swarm* swarm = malloc(sizeof(Swarm) + (4 * swarm_size * dim + 2 * swarm_size + 2 * dim) * sizeof(double));
 	if (!swarm) exit(1);
@@ -140,15 +139,22 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 	// alloc mem for kabsch alignment
 	// each particle is rotated to align best with gbest every cycle
-	Kabsch_Arrays* kabsch_block = malloc_for_kabsch(atomn);
+	Kabsch_Arrays* per_particle_kabsch_block[swarm_size];
 
+	double* gbest_x = swarm->gbest_x;
+	double* gbest_g = swarm->gbest_g;
+	double* gbest_e = &swarm->gbest_value;
 
 	for (int p = 0; p < swarm_size; p++) {
+
 		double* x_p = &swarm->x[p * dim];
 		double* v_p = &swarm->v[p * dim];
 		double* g_p = &swarm->g[p * dim];
 		double* pbest_x_p = &swarm->pbest_x[p * dim];
 		double* g_norm_sq_p = &swarm->g_norm_sq[p];
+
+		per_particle_kabsch_block[p] = malloc_for_kabsch(atomn);
+		Kabsch_Arrays* kabsch_block = per_particle_kabsch_block[p];
 
 		re_init:
 		for (int d = 0; d < dim; d++) {
@@ -168,13 +174,18 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 			goto re_init;
 
 		if (swarm->pbest_value[p] < swarm->gbest_value) {
-			swarm->gbest_value = swarm->pbest_value[p];
-			memcpy(swarm->gbest_x, pbest_x_p, dim * sizeof(double));
-			memcpy(swarm->gbest_g, g_p, dim * sizeof(double));
+			*gbest_e = swarm->pbest_value[p];
+			memcpy(gbest_x, pbest_x_p, dim * sizeof(double));
+			memcpy(gbest_g, g_p, dim * sizeof(double));
 		}
 	}
 
 	// ================================== PSO OPT RUN ===================================
+
+	// create a seed for each swarm bc rand is not thread safe
+	unsigned int swarm_seeds[swarm_size];
+	for (int s = 0; s < swarm_size; s++)
+		swarm_seeds[s] = 1234 + 101 * s;
 
 	double mean_sigma = 0.0;
 	for (int i = 0; i < atomn; i++)
@@ -190,9 +201,6 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 	double e = 1.0E-7;
 	// --------------------------------------------
 
-	int gbest_update_count = 0;
-	int last_iter_that_updated_gbest = 0;
-
 	for (int iter = 0; iter < max_iter; iter++) {
 
 		// w, c1, c2, v_max decay/increase
@@ -204,14 +212,22 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 		double c2 = c2_start - (c2_start - c2_end) * end_of_run_factor;
 		double c3 = 0.005 * v_max;
 
+		// create a gbest snapshot as a reference for kabsch
+		// if not threads change gbest while kabsch is running
+		double gbest_x_snap[dim];
+		memcpy(gbest_x_snap, gbest_x, dim * sizeof(double));
+
+		#pragma omp parallel for
 		for (int p = 0; p < swarm_size; p++) {
+
+			Kabsch_Arrays* kabsch_block = per_particle_kabsch_block[p];
+			unsigned int* seed = &swarm_seeds[p];
+
 			double* x_p = &swarm->x[p * dim];
 			double* v_p = &swarm->v[p * dim];
 			double* g_p = &swarm->g[p * dim];
 			double* pbest_x_p = &swarm->pbest_x[p * dim];
 			double* g_norm_sq_p = &swarm->g_norm_sq[p];
-			double* gbest_x_p = swarm->gbest_x;
-			double* gbest_g_p = swarm->gbest_g;
 
 			// store prev positions to revert if the step results in a collisoin
 			double prev_x_p[dim];
@@ -219,14 +235,14 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 			// update velocity
 			for (int d = 0; d < dim; d++) {
-				double r1 = (double) rand() / RAND_MAX;
-				double r2 = (double) rand() / RAND_MAX;
-				double r3 = (double) rand() / RAND_MAX;
+				double r1 = (double) rand_r(seed) / RAND_MAX;
+				double r2 = (double) rand_r(seed) / RAND_MAX;
+				double r3 = (double) rand_r(seed) / RAND_MAX;
 
 				// calcuate the gradient term: g_comp = - g / (||g||² + ε), (ε = small)
 				double g_comp = - g_p[d] / (*g_norm_sq_p + e);
 
-				v_p[d] = w * v_p[d] + c1 * r1 * (pbest_x_p[d] - x_p[d]) + c2 * r2 * (gbest_x_p[d] - x_p[d]) + c3 * r3 * g_comp;
+				v_p[d] = w * v_p[d] + c1 * r1 * (pbest_x_p[d] - x_p[d]) + c2 * r2 * (gbest_x[d] - x_p[d]) + c3 * r3 * g_comp;
 
 				v_p[d] = (v_p[d] > v_max) ? v_max : v_p[d];
 				v_p[d] = (v_p[d] < -v_max) ? -v_max : v_p[d];
@@ -237,7 +253,7 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 			shift_to_centroid(x_p, atomn);
 			shift_to_centroid(v_p, atomn);
-			kabsch_alignment(swarm->pbest_x, x_p, atomn, kabsch_block, v_p);
+			kabsch_alignment(gbest_x_snap, x_p, atomn, kabsch_block, v_p);
 
 			// calc lj energy for particle p and check for step validity
 			// if the step is invalid send the velocity to the oposite direction and half it
@@ -254,15 +270,17 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 			// update personal & global best
 			if (energy < swarm->pbest_value[p]) {
-				swarm->pbest_value[p] = energy;
+				*pbest_x_p = energy;
 				memcpy(pbest_x_p, x_p, dim * sizeof(double));
-				if (energy < swarm->gbest_value) {
-					swarm->gbest_value = energy;
-					memcpy(gbest_x_p, x_p, dim * sizeof(double));
-					memcpy(gbest_g_p, g_p, dim * sizeof(double));
-
-					gbest_update_count++;
-					last_iter_that_updated_gbest = iter;
+				if (energy < *gbest_e) {
+					#pragma omp critical(gbest_update)
+					{
+						if (energy < *gbest_e) {
+							*gbest_e = energy;
+							memcpy(gbest_x, x_p, dim * sizeof(double));
+							memcpy(gbest_g, g_p, dim * sizeof(double));
+						}
+					}
 				}
 			}
 		}
@@ -287,8 +305,6 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 		printf("%s\t%f\t%f\t%f\n", atoms->types[i], swarm->gbest_x[3 * i], swarm->gbest_x[3 * i + 1], swarm->gbest_x[3 * i + 2]);
 	}
 	printf("\nLJ potential = %12.8f\n", swarm->gbest_value);
-	printf("bgest updated %d times\n", gbest_update_count);
-	printf("last iter that gbest updated: %d\n", last_iter_that_updated_gbest);
 	printf("swarm distance avg from gbest = %f\n", dist_avg);
 
 	printf("\nenergy gradient:\n");
@@ -297,7 +313,8 @@ Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 	}
 	printf("\n");
 
-	free(kabsch_block);
+	for (int p = 0; p < swarm_size; p++)
+		free(per_particle_kabsch_block[p]);
 	free(lj_arr->s_m);
 	free(lj_arr->s2_m);
 	free(lj_arr->c6_m);
