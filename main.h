@@ -7,4 +7,11 @@ typedef struct {
 	char** types;
 } Atoms;
 
+typedef struct {
+	int atomn;
+	int guessn;
+	char* types;
+	double* coords;
+} Mol;
+
 #endif

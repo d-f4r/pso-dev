@@ -4,18 +4,19 @@
 #include <math.h>
 #include <mkl.h>
 #include "main.h"
-#include "lj.h"
+#include "core_funcs.h"
 #include "universal.h"
+#include "read_write.h"
 
-void test_function(Atoms* atoms) {
+void test_function(Mol* geom) {
 
-	const int atomn = atoms->atomn;
+	const int atomn = geom->atomn;
 	const int dim = 3 * atomn;
 
 	double it_eigval[3];
 	double it_eigvec[9];
 
-	Constants* const_arr = precalc_const(atoms);
+	Constants* const_arr = precalc_const(atomn, geom->types, ATOM_TYPE_BUFFER);
 
 
 	double mol_weight = 0;
@@ -33,19 +34,18 @@ void test_function(Atoms* atoms) {
 		trans_vec[2][3 * i + 2] = w;
 	}
 
-
 	// center the guess geom
 	double com[dim];
-	calc_com(atoms->coords, atomn, const_arr->weights_vec, mol_weight, com);
-	shift_to(atoms->coords, com, dim);
+	calc_com(geom->coords, atomn, const_arr->weights_vec, mol_weight, com);
+	shift_to(geom->coords, com, dim);
 
-	double* x = atoms->coords;
+	double* x = geom->coords;
 	double g[dim];
 	double H[dim * dim];
 
 
 	double energy, g_norm_sq;
-	lennard_jones(CALC_HESS, x, atomn, const_arr, &energy, g, &g_norm_sq, H);
+	lennard_jones(CALC_HESS, x, atomn, const_arr, &energy, g, H);
 
 	// the particle is already shifted to com so next calculate the inertia tensor eigenvals and eigenvecs
 	it_diag(x, atomn, const_arr->weights_vec, it_eigval, it_eigvec);
@@ -82,33 +82,39 @@ void test_function(Atoms* atoms) {
 	memcpy(H_eigvec, H_int, intn * intn * sizeof(double));
 	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', intn, H_eigvec, intn, H_eigval);
 
-	double prfo_step[intn];
+	double prfo_step_int[intn];
 	double g_mwc[dim], f[dim];
 	double k_mode_m[9], i_mode_m[(dim - 5 - 2 + 1) * (dim - 5 - 2 + 1)];
-	// PRFO_step(
-	// 	dim, intn, 1, const_arr,
-	// 	g, H_eigval, H_eigvec,
-	// 	D_int,
-	// 	g_mwc, f,
-	// 	k_mode_m, i_mode_m,
-	// 	prfo_step
-	// );
+	PRFO_step(
+		dim, intn, 1, const_arr,
+		g, H_eigval, H_eigvec,
+		D_int,
+		g_mwc, f,
+		k_mode_m, i_mode_m,
+		prfo_step_int
+	);
 
 	double step_norm_sq = 0;
 	for (int d = 0; d < intn; d++)
-		step_norm_sq += prfo_step[d] * prfo_step[d];
+		step_norm_sq += prfo_step_int[d] * prfo_step_int[d];
 
 	double avg_sq_cluster_radius = 0;
 	for (int d = 0; d < dim; d++)
 		avg_sq_cluster_radius += x[d] * x[d];
 	avg_sq_cluster_radius /= atomn;
 
-	int adj_m[atomn * atomn], discovered[atomn];
-	int is_dissociated = dissociation_check(atomn, x, const_arr->s2_m, adj_m, discovered);
-	if (is_dissociated)
-		printf("\n>> cluster dissociated\n");
-	else
-		printf("\n>> cluster is not dissociated\n");
+	// int adj_m[atomn * atomn], discovered[atomn];
+	// int is_dissociated = dissociation_check(atomn, x, const_arr->s2_m, adj_m, discovered);
+	// if (is_dissociated)
+	// 	printf("\n>> cluster dissociated\n");
+	// else
+	// 	printf("\n>> cluster is not dissociated\n");
+
+	// convert the step back to dim dimensions
+	double prfo_step[dim];
+	cblas_dgemv(CblasRowMajor, CblasTrans, intn, dim, 1, D_int, dim, prfo_step_int, 1, 0, prfo_step, 1);
+
+	matrix_print_flat("prfo step:", prfo_step, dim, 1);
 
 	printf(">> average squared cluster radius = %12.8f\n", avg_sq_cluster_radius);
 
@@ -116,13 +122,14 @@ void test_function(Atoms* atoms) {
 
 	printf(">> energy = %12.8f\n", energy);
 
-	matrix_print_flat(">> Force vector:", f, intn, 1);
+	matrix_print_flat("Force vector:", f, intn, 1);
 
-	matrix_print_flat("IC Hessian eigvecs:", H_eigvec, intn, intn);
+	// matrix_print_flat("IC Hessian eigvecs:", H_eigvec, intn, intn);
 
 	printf("\n>> IC Hessian eigvals:\n");
 	for (int i = 0; i < intn; i++)
 		printf("%3d\t%12.8f\n", i + 1, H_eigval[i]);
+
 
 	free(const_arr);
 }

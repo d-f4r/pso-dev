@@ -4,40 +4,63 @@
 #include "main.h"
 
 typedef struct {
-	double* x;
 	double* v;
+	double* x;
 	double* g;
+	double* e;
+	double* g_norm_sq;
+	double* f;
+
+	double* tminus_v;
+	double* tminus_x;
+	double* tminus_g;
+	double* tminus_e;
+	double* tminus_g_norm_sq;
+	double* tminus_f;
+
+	double* pb_v;
 	double* pb_x;
 	double* pb_g;
 	double* pb_e;
-	double* pb_f;
-	double* pb_f2;
 	double* pb_g_norm_sq;
+	double* pb_f;
 
-	double* tminus_x;
-	double* tminus_v;
-	double* tminus_g;
+	double* tminus_pb_v;
 	double* tminus_pb_x;
 	double* tminus_pb_g;
 	double* tminus_pb_e;
-	double* tminus_pb_f;
-	double* tminus_pb_f2;
 	double* tminus_pb_g_norm_sq;
+	double* tminus_pb_f;
 } Swarm;
 
 typedef struct {
-	double* H;
-	double* H_eigval;
-	double* H_eigvec;
-	double* IT_eigval;
-	double* IT_eigvec;
-	double* pb_H;
-	double* pb_H_eigval;
-	double* pb_H_eigvec;
-	double* pb_IT_eigval;
-	double* tminus_pb_H;
-	double* tminus_pb_H_eigval;
-	double* tminus_pb_H_eigvec;
+	double* 		H;
+	double* 		H_eigval;
+	double* 		H_eigvec;
+	double* 		IT_eigval;
+	double* 		IT_eigvec;
+	long long int* 	internal_dim;
+
+	double* 		tminus_H;
+	double* 		tminus_H_eigval;
+	double* 		tminus_H_eigvec;
+	double* 		tminus_IT_eigval;
+	double* 		tminus_IT_eigvec;
+	long long int* 	tminus_internal_dim;
+
+	double* 		pb_H;
+	double* 		pb_H_eigval;
+	double* 		pb_H_eigvec;
+	double* 		pb_IT_eigval;
+	double* 		pb_IT_eigvec;
+	long long int* 	pb_internal_dim;
+
+	double* 		tminus_pb_H;
+	double* 		tminus_pb_H_eigval;
+	double* 		tminus_pb_H_eigvec;
+	double* 		tminus_pb_IT_eigval;
+	double* 		tminus_pb_IT_eigvec;
+	long long int* 	tminus_pb_internal_dim;
 } SwarmProperties;
 
 typedef struct {
@@ -57,6 +80,8 @@ typedef struct {
 	double* f;				// dim
 	double* k_mode_m;		// ldk * ldk but overalloc to (saddlen = 2 + 1) * (saddlen = 2 + 1) for max saddle index = 2
 	double* i_mode_m;		// ldi * ldi but overalloc to d * d where d = dim - 5 - (saddlen = 2) + 1
+	double* prfo_step_int;	// intn but overalloc to dim - 5
+	double* prfo_step;		// dim
 } Scratch;
 
 typedef struct {
@@ -65,6 +90,6 @@ typedef struct {
 	int* discovered;		// atomn
 } IntScratch;
 
-Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten);
+void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten);
 
 #endif

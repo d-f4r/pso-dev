@@ -3,6 +3,6 @@
 
 #include "main.h"
 
-void test_function(Atoms* atoms);
+void test_function(Mol* geom);
 
 #endif

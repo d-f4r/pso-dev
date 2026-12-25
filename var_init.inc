@@ -1,23 +1,39 @@
-// --[ swarm var init ]-----------------------------------------
-double* x_p						= &swarm->x[dim * p];
-double* v_p						= &swarm->v[dim * p];
-double* g_p			 			= &swarm->g[dim * p];
-double* pb_x_p					= &swarm->pb_x[dim * p];
-double* pb_g_p					= &swarm->pb_g[dim * p];
-double* pb_e_p					= &swarm->pb_e[p];
-double* pb_f_p					= &swarm->pb_f[p];
-double* pb_g_norm_sq_p 			= &swarm->pb_g_norm_sq[p];
 
-double* tminus_x_p				= &swarm->tminus_x[dim * p];
-double* tminus_v_p				= &swarm->tminus_v[dim * p];
-double* tminus_g_p				= &swarm->tminus_g[dim * p];
-double* tminus_pb_x_p			= &swarm->tminus_pb_x[dim * p];
-double* tminus_pb_g_p			= &swarm->tminus_pb_g[dim * p];
-double* tminus_pb_e_p			= &swarm->tminus_pb_e[p];
-double* tminus_pb_f_p			= &swarm->tminus_pb_f[p];
-double* tminus_pb_g_norm_sq_p 	= &swarm->tminus_pb_g_norm_sq[p];
+// --[ swarm var init ]-----------------------------------------
+double* v_p						= &swarm->v[dim * p];
+double* x_p						= &swarm->x[dim * p];
+double* g_p			 			= &swarm->g[dim * p];
+double* e_p						= &swarm->e[p];
+double* f_p						= &swarm->f[p];
+double* g_norm_sq_p 			= &swarm->g_norm_sq[p];
 // -------------------------------------------------------------
 
+// --[ tminus swarm var init ]----------------------------------
+double* tminus_v_p						= &swarm->tminus_v[dim * p];
+double* tminus_x_p						= &swarm->tminus_x[dim * p];
+double* tminus_g_p			 			= &swarm->tminus_g[dim * p];
+double* tminus_e_p						= &swarm->tminus_e[p];
+double* tminus_f_p						= &swarm->tminus_f[p];
+double* tminus_g_norm_sq_p 				= &swarm->tminus_g_norm_sq[p];
+// -------------------------------------------------------------
+
+// --[ pb swarm var init ]--------------------------------------
+double* pb_v_p						= &swarm->pb_v[dim * p];
+double* pb_x_p						= &swarm->pb_x[dim * p];
+double* pb_g_p			 			= &swarm->pb_g[dim * p];
+double* pb_e_p						= &swarm->pb_e[p];
+double* pb_f_p						= &swarm->pb_f[p];
+double* pb_g_norm_sq_p 				= &swarm->pb_g_norm_sq[p];
+// -------------------------------------------------------------
+
+// --[ tminus pb swarm var init ]-------------------------------
+double* tminus_pb_v_p						= &swarm->tminus_pb_v[dim * p];
+double* tminus_pb_x_p						= &swarm->tminus_pb_x[dim * p];
+double* tminus_pb_g_p			 			= &swarm->tminus_pb_g[dim * p];
+double* tminus_pb_e_p						= &swarm->tminus_pb_e[p];
+double* tminus_pb_f_p						= &swarm->tminus_pb_f[p];
+double* tminus_pb_g_norm_sq_p 				= &swarm->tminus_pb_g_norm_sq[p];
+// -------------------------------------------------------------
 
 // --[ swarm props var init ]-----------------------------------
 double* H_p 				 	= &swarm_props->H[dim * dim * p];
@@ -25,13 +41,34 @@ double* H_eigval_p 			 	= &swarm_props->H_eigval[dim * p];
 double* H_eigvec_p 			 	= &swarm_props->H_eigvec[dim * dim * p];
 double* IT_eigval_p 			= &swarm_props->IT_eigval[3 * p];
 double* IT_eigvec_p 			= &swarm_props->IT_eigvec[9 * p];
-double* pb_H_p 					= &swarm_props->pb_H[dim * dim * p];
-double* pb_H_eigval_p           = &swarm_props->pb_H_eigval[dim * p];
-double* pb_H_eigvec_p           = &swarm_props->pb_H_eigvec[dim * dim * p];
-double* pb_IT_eigval_p 		 	= &swarm_props->pb_IT_eigval[3 * p];
-double* tminus_pb_H_p 			= &swarm_props->tminus_pb_H[dim * dim * p];
-double* tminus_pb_H_eigval_p	= &swarm_props->tminus_pb_H_eigval[dim * p];
-double* tminus_pb_H_eigvec_p    = &swarm_props->tminus_pb_H_eigvec[dim * dim * p];
+long long* 	internal_dim_p 		= &swarm_props->internal_dim[p];
+// -------------------------------------------------------------
+
+// --[ tminus swarm props var init ]----------------------------
+double* tminus_H_p 				 	= &swarm_props->tminus_H[dim * dim * p];
+double* tminus_H_eigval_p 		 	= &swarm_props->tminus_H_eigval[dim * p];
+double* tminus_H_eigvec_p 		 	= &swarm_props->tminus_H_eigvec[dim * dim * p];
+double* tminus_IT_eigval_p 			= &swarm_props->tminus_IT_eigval[3 * p];
+double* tminus_IT_eigvec_p 			= &swarm_props->tminus_IT_eigvec[9 * p];
+long long* 	tminus_internal_dim_p 	= &swarm_props->tminus_internal_dim[p];
+// -------------------------------------------------------------
+
+// --[ pb swarm props var init ]--------------------------------
+double* pb_H_p 				 	= &swarm_props->pb_H[dim * dim * p];
+double* pb_H_eigval_p 		 	= &swarm_props->pb_H_eigval[dim * p];
+double* pb_H_eigvec_p 		 	= &swarm_props->pb_H_eigvec[dim * dim * p];
+double* pb_IT_eigval_p 			= &swarm_props->pb_IT_eigval[3 * p];
+double* pb_IT_eigvec_p 			= &swarm_props->pb_IT_eigvec[9 * p];
+long long* 	pb_internal_dim_p 	= &swarm_props->pb_internal_dim[p];
+// -------------------------------------------------------------
+
+// --[ tminus pb swarm props var init ]-------------------------
+double* tminus_pb_H_p 				 	= &swarm_props->tminus_pb_H[dim * dim * p];
+double* tminus_pb_H_eigval_p 		 	= &swarm_props->tminus_pb_H_eigval[dim * p];
+double* tminus_pb_H_eigvec_p 		 	= &swarm_props->tminus_pb_H_eigvec[dim * dim * p];
+double* tminus_pb_IT_eigval_p 			= &swarm_props->tminus_pb_IT_eigval[3 * p];
+double* tminus_pb_IT_eigvec_p 			= &swarm_props->tminus_pb_IT_eigvec[9 * p];
+long long* 	tminus_pb_internal_dim_p 	= &swarm_props->tminus_pb_internal_dim[p];
 // -------------------------------------------------------------
 
 
@@ -49,12 +86,11 @@ double* g_mwc_t					= thread_scratch->g_mwc;
 double* f_t						= thread_scratch->f;
 double* k_mode_m_t				= thread_scratch->k_mode_m;
 double* i_mode_m_t				= thread_scratch->i_mode_m;
+double* prfo_step_int_t 		= thread_scratch->prfo_step_int;
+double* prfo_step_t 			= thread_scratch->prfo_step;
 // -------------------------------------------------------------
 
 // --[ int scratch var init ]-----------------------------------
 int* adj_m_t					= thread_iscratch->adj_m;
 int* discovered_t				= thread_iscratch->discovered;
 // -------------------------------------------------------------
-
-
-

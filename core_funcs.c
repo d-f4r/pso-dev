@@ -3,8 +3,7 @@
 #include <math.h>
 #include <string.h>
 #include <mkl.h>
-#include "universal.h"
-#include "lj.h"
+#include "core_funcs.h"
 #include "mkl-math.h"
 
 
@@ -22,8 +21,7 @@ void elem_param_match(char* elem, double* weight, double* sigma, double* epsilon
 	}
 }
 
-Constants* precalc_const(Atoms* atoms) {
-	int atomn = atoms->atomn;
+Constants* precalc_const(int atomn, char* elements_arr, int elem_buffer_size) {
 	double weight1, weight2;
 	double epsilon, epsilon1, epsilon2; // kj/mol
 	double sigma, sigma1, sigma2; // angstrom
@@ -42,12 +40,14 @@ Constants* precalc_const(Atoms* atoms) {
 	double* c12_m = mem; mem += atomn * atomn;
 
 	for (int i = 0; i < atomn; i++) {
-		elem_param_match(atoms->types[i], &weight1, &sigma1, &epsilon1);
+		char* elem_i = &elements_arr[elem_buffer_size * i];
+		elem_param_match(elem_i, &weight1, &sigma1, &epsilon1);
 		weights_vec[i] = weight1;
 		sqrt_weights_vec[i] = sqrt(weight1);
 
 		for (int j = i; j < atomn; j++) {
-			elem_param_match(atoms->types[j], &weight2, &sigma2, &epsilon2);
+			char* elem_j = &elements_arr[elem_buffer_size * j];
+			elem_param_match(elem_j, &weight2, &sigma2, &epsilon2);
 			sigma = (sigma1 + sigma2) / 2;
 			epsilon = sqrt(epsilon1 * epsilon2);
 			
@@ -95,7 +95,6 @@ static inline int lennard_jones_kernel(
 	const Constants* restrict const_arr,
 	double* restrict energy_out,
 	double* restrict energy_gradient_arr_out,
-	double* restrict grad_norm_sq_out,
 	double* restrict hessian_out
 ) {
 
@@ -172,15 +171,6 @@ static inline int lennard_jones_kernel(
 	}
 	*energy_out = energy;
 
-	if (mode >= CALC_GRAD) {
-		// calculate the squared gradient norm: ||∇E||² = ∑g²
-		for (int d = 0; d < 3 * atomn; d++) {
-			double g = energy_gradient_arr_out[d];
-			grad_norm_sq += g * g;
-		}
-		*grad_norm_sq_out = grad_norm_sq;
-	}
-
 	return 0;
 
 	invalid_step:
@@ -194,16 +184,15 @@ int lennard_jones(
 	const Constants* restrict const_arr,
 	double* restrict energy_out,
 	double* restrict energy_gradient_arr_out,
-	double* restrict grad_norm_sq_out,
 	double* restrict hessian_out
 ) {
 	switch (mode) {
 		case CALC_ENER:
-			return lennard_jones_kernel(CALC_ENER, atom_arr, atomn, const_arr, energy_out, NULL,  NULL, NULL);
+			return lennard_jones_kernel(CALC_ENER, atom_arr, atomn, const_arr, energy_out, NULL, NULL);
 		case CALC_GRAD:
-			return lennard_jones_kernel(CALC_GRAD, atom_arr, atomn, const_arr, energy_out, energy_gradient_arr_out, grad_norm_sq_out, NULL);
+			return lennard_jones_kernel(CALC_GRAD, atom_arr, atomn, const_arr, energy_out, energy_gradient_arr_out, NULL);
 		case CALC_HESS:
-			return lennard_jones_kernel(CALC_HESS, atom_arr, atomn, const_arr, energy_out, energy_gradient_arr_out, grad_norm_sq_out, hessian_out);
+			return lennard_jones_kernel(CALC_HESS, atom_arr, atomn, const_arr, energy_out, energy_gradient_arr_out, hessian_out);
 	}
 	return 1;
 }
@@ -214,6 +203,14 @@ double dot(const int n, const double* vec1, const int inc1, const double* vec2, 
 		scalar += vec1[inc1 * i] * vec2[inc2 * i];
 
 	return scalar;
+}
+
+double sq_norm(const int dim, const double* vec) {
+	double sum = 0;
+	for (int d = 0; d < dim; d++)
+		sum += vec[d] * vec[d];
+
+	return sum;
 }
 
 void calc_com(double* vector_arr, int atomn, double* weights_vec, double mol_weight, double* com_out) {

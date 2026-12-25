@@ -31,7 +31,7 @@ typedef enum {
 	CALC_HESS = 2
 } LJ_Mode;
 
-Constants* precalc_const(Atoms* atoms);
+Constants* precalc_const(int atomn, char* elements_arr, int elem_buffer_size);
 
 int lennard_jones(
 	LJ_Mode mode,
@@ -40,11 +40,11 @@ int lennard_jones(
 	const Constants* restrict const_arr,
 	double* restrict energy_out,
 	double* restrict energy_gradient_arr_out,
-	double* restrict grad_norm_sq_out,
 	double* restrict hessian_out
 );
 
 double dot(const int n, const double* vec1, const int inc1, const double* vec2, const int inc2);
+double sq_norm(const int dim, const double* vec);
 void calc_com(double* vector_arr, int atomn, double* weights_vec, double mol_weight, double* com_out);
 void shift_to(double* vector_arr, double* dest, int dim);
 void kabsch_optimal_rot(double* ref_arr, double* arr_to_align, int atomn, Kabsch_Arrays* kabsch_block);

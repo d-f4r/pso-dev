@@ -9,7 +9,7 @@ debug := true
 TARGET := executablename
 COMMON_DIR ?= $(HOME)/projects/c-lmao/math-temps
 CC := gcc
-SRCS := main.c $(COMMON_DIR)/universal.c read_write.c pso_run.c lj.c test.c
+SRCS := main.c $(COMMON_DIR)/universal.c read_write.c core_funcs.c pso_run.c helper_funcs.c test.c
 # =============================================================
 
 ifeq ($(arch), intel)

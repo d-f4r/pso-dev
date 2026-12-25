@@ -6,128 +6,12 @@
 #include <omp.h>
 #include <mkl.h>
 #include "main.h"
-#include "lj.h"
+#include "core_funcs.h"
+#include "helper_funcs.h"
 #include "pso_run.h"
+#include "read_write.h"
 #include "universal.h"
 
-void swarm_alloc(int swarm_size, int dim, Swarm** swarm_out, SwarmProperties** swarm_props_out, Kabsch_Arrays** kabsch_block_out) {
-
-	// alloc swarm
-	size_t per_particle_mem = (10 * dim + 6) * sizeof(double);
-	size_t block_size = sizeof(Swarm) + swarm_size * per_particle_mem;
-	Swarm* swarm = calloc(1, block_size);
-	if (!swarm) exit(1);
-
-	double* mem = (double*) (swarm + 1);
-	swarm->x						= mem; mem += swarm_size * dim;
-	swarm->v						= mem; mem += swarm_size * dim;
-	swarm->g						= mem; mem += swarm_size * dim;
-	swarm->pb_x						= mem; mem += swarm_size * dim;
-	swarm->pb_g						= mem; mem += swarm_size * dim;
-	swarm->pb_e						= mem; mem += swarm_size;
-	swarm->pb_f						= mem; mem += swarm_size;
-	swarm->pb_g_norm_sq				= mem; mem += swarm_size;
-
-	swarm->tminus_x					= mem; mem += swarm_size * dim;
-	swarm->tminus_v					= mem; mem += swarm_size * dim;
-	swarm->tminus_g					= mem; mem += swarm_size * dim;
-	swarm->tminus_pb_x				= mem; mem += swarm_size * dim;
-	swarm->tminus_pb_g				= mem; mem += swarm_size * dim;
-	swarm->tminus_pb_e				= mem; mem += swarm_size;
-	swarm->tminus_pb_f				= mem; mem += swarm_size;
-	swarm->tminus_pb_g_norm_sq		= mem; mem += swarm_size;
-
-	*swarm_out = swarm;
-
-	// alloc swarm properties
-	per_particle_mem = (6 * dim * dim + 3 * dim + 15) * sizeof(double);
-	block_size = sizeof(SwarmProperties) + swarm_size * per_particle_mem;
-	SwarmProperties* swarm_props = calloc(1, block_size);
-	if (!swarm_props) exit(1);
-
-	mem = (double*) (swarm_props + 1);
-	swarm_props->H						= mem; mem += swarm_size * dim * dim;
-	swarm_props->H_eigval				= mem; mem += swarm_size * dim;
-	swarm_props->H_eigvec				= mem; mem += swarm_size * dim * dim;
-	swarm_props->IT_eigval				= mem; mem += swarm_size * 3;
-	swarm_props->IT_eigvec				= mem; mem += swarm_size * 9;
-	swarm_props->pb_H					= mem; mem += swarm_size * dim * dim;
-	swarm_props->pb_H_eigval			= mem; mem += swarm_size * dim;
-	swarm_props->pb_H_eigvec			= mem; mem += swarm_size * dim * dim;
-	swarm_props->pb_IT_eigval			= mem; mem += swarm_size * 3;
-	swarm_props->tminus_pb_H			= mem; mem += swarm_size * dim * dim;
-	swarm_props->tminus_pb_H_eigval		= mem; mem += swarm_size * dim;
-	swarm_props->tminus_pb_H_eigvec		= mem; mem += swarm_size * dim * dim;
-
-	*swarm_props_out = swarm_props;
-
-	// alloc the mem kabsch needs for each particle
-	per_particle_mem = (48 + dim) * sizeof(double);
-	block_size = swarm_size * (sizeof(Kabsch_Arrays) + per_particle_mem);
-	Kabsch_Arrays* kabsch_block = calloc(1, block_size);
-	if (!kabsch_block) exit(1);
-
-	mem = (double*)(kabsch_block + swarm_size);
-	for (int p = 0; p < swarm_size; p++) {
-		Kabsch_Arrays* kabsch_arr = &kabsch_block[p];
-		kabsch_arr->h		= mem; mem += 9;
-		kabsch_arr->s		= mem; mem += 3;
-		kabsch_arr->u		= mem; mem += 9;
-		kabsch_arr->vt		= mem; mem += 9;
-		kabsch_arr->r		= mem; mem += 9;
-		kabsch_arr->rotated	= mem; mem += dim;
-		kabsch_arr->i		= mem; mem += 9;
-	}
-
-	*kabsch_block_out = kabsch_block;
-}
-
-void scratch_alloc(int swarm_size, int dim, int atomn, Scratch** scratch_out, IntScratch** int_scratch_out) {
-	int max_threads = omp_get_max_threads();
-
-	size_t general_mem = dim * sizeof(double);
-	size_t vibana_mem = (3 * dim * dim + (dim - 5) * (dim - 5) + 3 * dim + (6 + dim) * dim) * sizeof(double);
-	size_t prfo_mem = (2 * dim + 9 + (dim - 5 - 2 + 1) * (dim - 5 - 2 + 1)) * sizeof(double);
-	size_t block_size = max_threads * (sizeof(Scratch) + general_mem + vibana_mem + prfo_mem);
-	Scratch* scratch = malloc(block_size);
-	if (!scratch) exit(1);
-
-	double* mem = (double*) (scratch + max_threads);
-	for (int t = 0; t < max_threads; t++) {
-		Scratch* thread_scratch = &scratch[t];
-		thread_scratch->particle_com = mem; 	mem += dim;
-
-		thread_scratch->H_mwc = mem; 			mem += dim * dim;
-		thread_scratch->D = mem; 				mem += dim * dim;
-		thread_scratch->H_DT_int = mem; 		mem += dim * dim;
-		thread_scratch->H_int = mem; 			mem += (dim - 5) * (dim - 5);
-		thread_scratch->rot_vec = mem; 			mem += 3 * dim;
-		thread_scratch->v = mem; 				mem += (6 + dim) * dim;
-
-		thread_scratch->g_mwc = mem; 			mem += dim;
-		thread_scratch->f = mem;	 			mem += dim;
-		thread_scratch->k_mode_m = mem;			mem += 3 * 3;
-		thread_scratch->i_mode_m = mem;			mem += (dim - 5 - 2 + 1) * (dim - 5 - 2 + 1);
-	}
-
-	*scratch_out = scratch;
-
-
-
-	size_t diss_mem = (atomn * atomn + atomn) * sizeof(int);
-	block_size = max_threads * (sizeof(IntScratch) + diss_mem);
-	IntScratch* iscratch = malloc(block_size);
-	if (!iscratch) exit(1);
-
-	int* imem = (int*) (iscratch + max_threads);
-	for (int t = 0; t < max_threads; t++) {
-		IntScratch* thread_iscratch = &iscratch[t];
-		thread_iscratch->adj_m = imem; 			imem += atomn * atomn;
-		thread_iscratch->discovered = imem; 	imem += atomn;
-	}
-
-	*int_scratch_out = iscratch;
-}
 
 static double* ref_score = NULL;
 
@@ -140,23 +24,122 @@ int sort_elites(const void* a, const void* b) {
 	return 0;
 }
 
-double score_f(int dim, int intn, double e, double g, double prfo_step_norm, double R, double* H_eigval) {
+int cost_function(
+	// in
+	const int dim,
+	const int atomn,
+	const Constants* restrict const_arr,
+	const double* restrict trans_vec,
+	const double* restrict x_p,
 
-	double score = prfo_step_norm * exp(e);
+	// out
+	double* restrict IT_eigval_p,
+	double* restrict IT_eigvec_p,
+	double* restrict rot_vec_t,
+	double* restrict e_p,
+	double* restrict g_p,
+	double* restrict g_norm_sq_p,
+	double* restrict H_p,
+	double* restrict H_eigval_p,
+	double* restrict H_eigvec_p,
+	int* intn,
 
-	return score;
+	// scratch
+	double* restrict g_mwc_t,
+	double* restrict f_t,
+	double* restrict H_mwc_t,
+	double* restrict v_t,
+	double* restrict D_t,
+	double* restrict H_DT_int_t,
+	double* restrict H_int_t,
+	double* restrict k_mode_m_t,
+	double* restrict i_mode_m_t,
+	double* restrict prfo_step_int_t,
+	double* restrict prfo_step_t
+
+) {
+	// calc energy, gradient, hessian and check for step validity
+	int invalid_step = lennard_jones(CALC_HESS, x_p, atomn, const_arr, e_p, g_p, H_p);
+	if (invalid_step)
+		return 1;
+
+	// calc the squared gradient norm
+	*g_norm_sq_p = sq_norm(dim, g_p);
+
+	// ---[ project external modes out ]----------------------------
+	//
+	it_diag(x_p, atomn, const_arr->weights_vec, IT_eigval_p, IT_eigvec_p);
+
+	*intn = int_transformation_gen(
+		dim, atomn, const_arr,
+		trans_vec, rot_vec_t,
+		IT_eigvec_p,
+		x_p,
+		H_p, H_mwc_t,
+		v_t,
+		D_t
+	);
+	double* D_int_t = &D_t[dim * (dim - *intn)];
+
+	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, dim, *intn, dim, 1, H_mwc_t, dim, D_int_t, dim, 0, H_DT_int_t, *intn);
+	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, *intn, *intn, dim, 1, D_int_t, dim, H_DT_int_t, *intn, 0, H_int_t, *intn);
+	//
+	// -------------------------------------------------------------
+
+	// calc hessian eigvals & eigvecs
+	memcpy(H_eigvec_p, H_int_t, *intn * *intn * sizeof(double));
+	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', *intn, H_eigvec_p, *intn, H_eigval_p);
+
+	// ---[ PRFO step ]---------------------------------------------
+	//
+	// calc the prfo step in internal mode dimensions
+	PRFO_step(
+		dim, *intn, 1, const_arr,
+		g_p, H_eigval_p, H_eigvec_p,
+		D_int_t,
+		g_mwc_t, f_t,
+		k_mode_m_t, i_mode_m_t,
+		prfo_step_int_t
+	);
+
+	// convert the step back to dim dimensions
+	cblas_dgemv(CblasRowMajor, CblasTrans, *intn, dim, 1, D_int_t, dim, prfo_step_int_t, 1, 0, prfo_step_t, 1);
+	//
+	// -------------------------------------------------------------
+
+
+	return 0;
 }
 
-Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
+double score_f(
+	const int dim,
+	const double e,
+	const double* v,
+	const double* prfo_step
+) {
+	const double* p = prfo_step;
+
+	double v_norm = sqrt(sq_norm(dim, v));
+	double p_norm = sqrt(sq_norm(dim, p));
+	double v_dot_p = dot(dim, v, 1, p, 1);
+	double cos_theta = v_dot_p / (v_norm * p_norm);
+
+	return (p_norm * exp(e));
+}
+
+void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 
 	// ---[ PREREQS ]-----------------------------------------------
-	const int atomn = atoms->atomn;
+	const int atomn = guess_geoms->atomn;
 	const int dim = 3 * atomn;
 	const size_t particle_size = dim * sizeof(double);
 	const int uniq_comb = (atomn * atomn - atomn) / 2;
+	const int search_party = swarm_size;
+	const int guessn = guess_geoms->guessn;
+	const int guess_swap_p = search_party / guessn;
 
 	// pre calc constants
-	Constants* const_arr = precalc_const(atoms);
+	Constants* const_arr = precalc_const(atomn, guess_geoms->types, ATOM_TYPE_BUFFER);
 	double mean_sigma = 0, mean_epsilon = 0;
 	for (int i = 0; i < atomn; i++)
 		for (int j = i + 1; j < atomn; j++) {
@@ -170,18 +153,22 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 	// ---[ PSO PARAMS ]--------------------------------------------
 	// const double max_x_perturbation = 0.75 *  mean_sigma;
 	// const double max_v_perturbation = 0.03 * mean_sigma;
-	const double max_x_perturbation = 1.00 *  mean_sigma;
-	const double max_v_perturbation = 0.10 * mean_sigma;
+	const double max_x_perturbation = 0.75 *  mean_sigma;
+	const double max_v_perturbation = 0.03 * mean_sigma;
 
 	// const double w_start = 0.9, w_end = 0.4;
 	const double w_start = 0.749, w_end = 0.749;
 	// const double v_max_start = 0.6 * mean_sigma, v_max_end = 0.05 * mean_sigma;
-	const double v_max_start = 0.6 * mean_sigma, v_max_end = 0.005 * mean_sigma;
+	const double v_max_start = 0.6 * mean_sigma, v_max_end = 0.200 * mean_sigma;
 	const int explor_iter_max = 1000;
 	const int explor_iter = (max_iter < explor_iter_max) ? max_iter : explor_iter_max;
 
 	const double similarity_thresh_start = 0.04;
+	// const double similarity_thresh_start = 1E-7;
 	const double similarity_thresh_end = 0.0001;
+	// const double similarity_thresh_end = 1E-7;
+
+	const int shuffle_interval = 4000000;
 	// -------------------------------------------------------------
 
 	// ---[ one off stuff ]-----------------------------------------
@@ -209,9 +196,10 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 		trans_vec[2][3 * i + 2] = w;
 	}
 
-	// init internal dimension arrs
-	int dim_int[swarm_size];
-	int pb_dim_int[swarm_size];
+	// get the block size of each swarm and swarm_prop memory block
+	// in order to use only one memcpy when updating pbs and prev iter arrays
+	size_t swarm_mem_size = swarm_size * (3 * dim + 3) * sizeof(double);
+	size_t swarm_props_mem_size = swarm_size * ((2 * dim * dim + dim + 12) * sizeof(double) + sizeof(long long int));
 	// -------------------------------------------------------------
 
 
@@ -219,26 +207,32 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 
 	Swarm* swarm = NULL;
 	SwarmProperties* swarm_props = NULL;
-	Kabsch_Arrays* kabsch_block = NULL;
+	// Kabsch_Arrays* kabsch_block = NULL;
 	Scratch* scratch = NULL;
 	IntScratch* iscratch = NULL;
 
-	swarm_alloc(swarm_size, dim, &swarm, &swarm_props, &kabsch_block);
-	scratch_alloc(swarm_size, dim, atomn, &scratch, &iscratch);
+	swarm_alloc(search_party, dim, 4 * swarm_mem_size, 4 * swarm_props_mem_size, &swarm, &swarm_props);
+	scratch_alloc(search_party, dim, atomn, &scratch, &iscratch);
 
-	// create a seed for each particle bc rand is not thread safe
-	unsigned int swarm_seeds[swarm_size];
-	for (int p = 0; p < swarm_size; p++)
-		swarm_seeds[p] = (unsigned int) rand();
+	// // create a seed for each particle bc rand is not thread safe
+	// unsigned int swarm_seeds[search_party];
+	// for (int p = 0; p < search_party; p++)
+	// 	swarm_seeds[p] = (unsigned int) rand() + p * 11;
+	unsigned int seed = 1234;
 
-	// center the guess geom
+	// center each guess geom
 	double* com = scratch->particle_com;
-	calc_com(atoms->coords, atomn, const_arr->weights_vec, mol_weight, com);
-	shift_to(atoms->coords, com, dim);
+	for (int g = 0; g < guessn; g++) {
+		calc_com(&guess_geoms->coords[dim * g], atomn, const_arr->weights_vec, mol_weight, com);
+		shift_to(&guess_geoms->coords[dim * g], com, dim);
+	}
 
 	// ---[ parallel init ]-----------------------------------------
 	#pragma omp parallel for schedule(guided, 2)
-	for (int p = 0; p < swarm_size; p++) {
+	for (int p = 0; p < search_party; p++) {
+
+		int guess_p = p / guess_swap_p;
+		guess_p = (guess_p >= guessn) ? guessn - 1 : guess_p;
 
 		int thread_number = omp_get_thread_num();
 		Scratch* thread_scratch = &scratch[thread_number];
@@ -249,8 +243,8 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 
 		re_init:
 		for (int d = 0; d < dim; d++) {
-			x_p[d] = atoms->coords[d] + ((double) rand_r(&swarm_seeds[p]) / RAND_MAX) * 2 * max_x_perturbation - max_x_perturbation;
-			v_p[d] = ((double) rand_r(&swarm_seeds[p]) / RAND_MAX) * 2 * max_v_perturbation - max_v_perturbation;
+			x_p[d] = guess_geoms->coords[dim * guess_p + d] + ((double) rand_r(&seed) / RAND_MAX) * 2 * max_x_perturbation - max_x_perturbation;
+			v_p[d] = ((double) rand_r(&seed) / RAND_MAX) * 2 * max_v_perturbation - max_v_perturbation;
 		}
 
 		// center to com
@@ -258,81 +252,32 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 		shift_to(x_p, com_t, dim);
 		shift_to(v_p, com_t, dim);
 
-		double energy, g_norm_sq_p;
-		int invalid_step = lennard_jones(CALC_HESS, x_p, atomn, const_arr, &energy, g_p, &g_norm_sq_p, H_p);
-		int is_dissociated = dissociation_check(atomn, x_p, const_arr->s2_m, adj_m_t, discovered_t);
+		// big calcs for the cost function go here.
+		// if the initialization results in an atom colission then the particle is re-initialized
+		int invalid_step = cost_function(
+			dim, atomn, const_arr,
+			trans_vec[0], x_p,
+			IT_eigval_p, IT_eigvec_p,
+			rot_vec_t,
+			e_p, g_p, g_norm_sq_p,
+			H_p, H_eigval_p, H_eigvec_p,
+			(int*) internal_dim_p,
+			g_mwc_t, f_t, H_mwc_t,
+			v_t, D_t,
+			H_DT_int_t,
+			H_int_t,
+			k_mode_m_t, i_mode_m_t,
+			prfo_step_int_t, prfo_step_t
+		);
 		if (invalid_step)
 			goto re_init;
 
-		double avg_sq_cluster_radius = calc_avg_sq_cluster_radius(atomn, dim, x_p);
-
-		// ---[ project external modes out ]----------------------------
-		//
-		it_diag(x_p, atomn, const_arr->weights_vec, IT_eigval_p, IT_eigvec_p);
-		for (int i = 0; i < 3; i++)
-			swarm_props->pb_IT_eigval[3 * p + i] = swarm_props->IT_eigval[3 * p + i];
-
-		const int intn = int_transformation_gen(
-			dim, atomn, const_arr,
-			*trans_vec, rot_vec_t,
-			IT_eigvec_p,
-			x_p,
-			H_p, H_mwc_t,
-			v_t,
-			D_t
-		);
-		dim_int[p] = intn;
-		double* D_int_t = &D_t[dim * (dim - intn)];
-
-		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, dim, intn, dim, 1, H_mwc_t, dim, D_int_t, dim, 0, H_DT_int_t, intn);
-		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, intn, intn, dim, 1, D_int_t, dim, H_DT_int_t, intn, 0, H_int_t, intn);
-		//
-		// -------------------------------------------------------------
-
-		// calc hessian eigvals & eigvecs
-		memcpy(H_eigvec_p, H_int_t, intn * intn * sizeof(double));
-		LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', intn, H_eigvec_p, intn, H_eigval_p);
-
-		// ---[ PRFO step ]---------------------------------------------
-		//
-		double prfo_step[intn];
-		PRFO_step(
-			dim, intn, 1, const_arr,
-			g_p, H_eigval_p, H_eigvec_p,
-			D_int_t,
-			g_mwc_t, f_t,
-			k_mode_m_t, i_mode_m_t,
-			prfo_step
-		);
-
-		double step_norm_sq = 0;
-		for (int d = 0; d < intn; d++)
-			step_norm_sq += prfo_step[d] * prfo_step[d];
-		//
-		// -------------------------------------------------------------
-
 		// score particle
-		double score = score_f(dim, intn, energy, g_norm_sq_p, step_norm_sq, avg_sq_cluster_radius, H_eigval_p);
-
-		// update bests
-		*pb_e_p = energy;
-		*tminus_pb_e_p = energy;
-		*pb_g_norm_sq_p = g_norm_sq_p;
-		*tminus_pb_g_norm_sq_p = g_norm_sq_p;
-		*pb_f_p = score;
-		*tminus_pb_f_p = score;
+		*f_p = score_f(dim, *e_p, v_p, prfo_step_t);
 	}
-	memcpy(swarm->pb_x, swarm->x, swarm_size * particle_size);
-	memcpy(swarm->tminus_pb_x, swarm->pb_x, swarm_size * particle_size);
-	memcpy(swarm->pb_g, swarm->g, swarm_size * particle_size);
-	memcpy(swarm->tminus_pb_g, swarm->pb_g, swarm_size * particle_size);
-	memcpy(swarm_props->pb_H, swarm_props->H, swarm_size * dim * particle_size);
-	memcpy(swarm_props->tminus_pb_H, swarm_props->H, swarm_size * dim * particle_size);
-	memcpy(swarm_props->pb_H_eigval, swarm_props->H_eigval, swarm_size * particle_size);
-	memcpy(swarm_props->tminus_pb_H_eigval, swarm_props->H_eigval, swarm_size * particle_size);
-	memcpy(swarm_props->pb_H_eigvec, swarm_props->H_eigvec, swarm_size * dim * particle_size);
-	memcpy(swarm_props->tminus_pb_H_eigvec, swarm_props->H_eigvec, swarm_size * dim * particle_size);
-	memcpy(swarm_props->pb_IT_eigval, swarm_props->IT_eigval, swarm_size * 3 * sizeof(double));
+	// update bests
+	memcpy((char*) (swarm->pb_v), (char*) (swarm->v), swarm_mem_size);
+	memcpy((char*) (swarm_props->pb_H), (char*) (swarm_props->H), swarm_props_mem_size);
 
 	// ---[ serial elites init ]------------------------------------
 	ref_score = swarm->pb_f;
@@ -342,6 +287,68 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 		is_elite[scoreboard[k]] = 1;
 		elites[k] = scoreboard[k];
 	}
+	// -------------------------------------------------------------
+
+	// ---[ keep only the best from the search party ]--------------
+	// Swarm* tmp_swarm = NULL;
+	// SwarmProperties* tmp_swarm_props = NULL;
+	// Kabsch_Arrays* tmp_kabsch_block = NULL;
+	// Scratch* tmp_scratch = NULL;
+	// IntScratch* tmp_iscratch = NULL;
+	//
+	// swarm_alloc(swarm_size, dim, &tmp_swarm, &tmp_swarm_props, &tmp_kabsch_block);
+	// scratch_alloc(swarm_size, dim, atomn, &tmp_scratch, &tmp_iscratch);
+	//
+	// for (int k = 0; k < swarm_size; k++) {
+	// 	int idx = scoreboard[k];
+	// 	memcpy(&tmp_swarm->x[dim * k], &swarm->x[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->v[dim * k], &swarm->v[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->g[dim * k], &swarm->g[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->pb_x[dim * k], &swarm->pb_x[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->pb_g[dim * k], &swarm->pb_g[dim * idx], particle_size);
+	// 	tmp_swarm->pb_e[k] = swarm->pb_e[idx];
+	// 	tmp_swarm->pb_f[k] = swarm->pb_f[idx];
+	// 	tmp_swarm->pb_g_norm_sq[k] = swarm->pb_g_norm_sq[idx];
+	//
+	// 	memcpy(&tmp_swarm->tminus_x[dim * k], &swarm->tminus_x[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->tminus_v[dim * k], &swarm->tminus_v[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->tminus_g[dim * k], &swarm->tminus_g[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->tminus_pb_x[dim * k], &swarm->tminus_pb_x[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm->tminus_pb_g[dim * k], &swarm->tminus_pb_g[dim * idx], particle_size);
+	// 	tmp_swarm->tminus_pb_e[k] = swarm->tminus_pb_e[idx];
+	// 	tmp_swarm->tminus_pb_f[k] = swarm->tminus_pb_f[idx];
+	// 	tmp_swarm->tminus_pb_g_norm_sq[k] = swarm->tminus_pb_g_norm_sq[idx];
+	//
+	// 	memcpy(&tmp_swarm_props->H[dim * dim * k], &swarm_props->H[dim * dim * idx], dim * particle_size);
+	// 	memcpy(&tmp_swarm_props->H_eigval[dim * k], &swarm_props->H_eigval[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm_props->H_eigvec[dim * dim * k], &swarm_props->H_eigvec[dim * dim * idx], dim * particle_size);
+	// 	memcpy(&tmp_swarm_props->IT_eigval[3 * k], &swarm_props->IT_eigval[3 * idx], 3 * sizeof(double));
+	// 	memcpy(&tmp_swarm_props->IT_eigvec[9 * k], &swarm_props->IT_eigvec[9 * idx], 9 * sizeof(double));
+	// 	memcpy(&tmp_swarm_props->pb_H[dim * dim * k], &swarm_props->pb_H[dim * dim * idx], dim * particle_size);
+	// 	memcpy(&tmp_swarm_props->pb_H_eigval[dim * k], &swarm_props->pb_H_eigval[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm_props->pb_H_eigvec[dim * dim * k], &swarm_props->pb_H_eigvec[dim * dim * idx], dim * particle_size);
+	// 	memcpy(&tmp_swarm_props->pb_IT_eigval[3 * k], &swarm_props->pb_IT_eigval[3 * idx], 3 * sizeof(double));
+	// 	memcpy(&tmp_swarm_props->tminus_pb_H[dim * dim * k], &swarm_props->tminus_pb_H[dim * dim * idx], dim * particle_size);
+	// 	memcpy(&tmp_swarm_props->tminus_pb_H_eigval[dim * k], &swarm_props->tminus_pb_H_eigval[dim * idx], particle_size);
+	// 	memcpy(&tmp_swarm_props->tminus_pb_H_eigvec[dim * dim * k], &swarm_props->tminus_pb_H_eigvec[dim * dim * idx], dim * particle_size);
+	// 	memcpy(&tmp_swarm_props->tminus_pb_IT_eigval[3 * k], &swarm_props->tminus_pb_IT_eigval[3 * idx], 3 * sizeof(double));
+	//
+	// 	tmp_swarm_props->internal_dim[k] = swarm_props->internal_dim[idx];
+	// 	tmp_swarm_props->pb_internal_dim[k] = swarm_props->pb_internal_dim[idx];
+	// }
+	// Swarm* temp_s = swarm;							swarm = tmp_swarm;					tmp_swarm = temp_s;
+	// free(tmp_swarm);
+	// SwarmProperties* temp_sp = swarm_props;			swarm_props = tmp_swarm_props;		tmp_swarm_props = temp_sp;
+	// free(tmp_swarm_props);
+	// Kabsch_Arrays* temp_k = kabsch_block;			kabsch_block = tmp_kabsch_block;	tmp_kabsch_block = temp_k;
+	// free(tmp_kabsch_block);
+	// Scratch* temp_sc = scratch;						scratch = tmp_scratch;				tmp_scratch = temp_sc;
+	// free(tmp_scratch);
+	// IntScratch* temp_isc = iscratch;				iscratch = tmp_iscratch;			tmp_iscratch = temp_isc;
+	// free(tmp_iscratch);
+	// -------------------------------------------------------------
+
+
 	// =============================================================
 
 
@@ -370,9 +377,11 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 
 		double similarity_thresh = similarity_thresh_start - (similarity_thresh_start - similarity_thresh_end) * end_of_run_factor;
 
-		memcpy(swarm->tminus_x, swarm->x, swarm_size * particle_size);
-		memcpy(swarm->tminus_v, swarm->v, swarm_size * particle_size);
-		memcpy(swarm->tminus_g, swarm->g, swarm_size * particle_size);
+		// store prev iter
+		memcpy((char*) (swarm->tminus_v), (char*) (swarm->v), swarm_mem_size);
+		memcpy((char*) (swarm->tminus_pb_v), (char*) (swarm->pb_v), swarm_mem_size);
+		memcpy((char*) (swarm_props->tminus_H), (char*) (swarm_props->H), swarm_props_mem_size);
+		memcpy((char*) (swarm_props->tminus_pb_H), (char*) (swarm_props->pb_H), swarm_props_mem_size);
 
 		// ---[ parallel run ]------------------------------------------
 		#pragma omp parallel for schedule(guided, 2)
@@ -401,16 +410,28 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 			double c2_p = (is_elite[p]) ? 0 : c2;
 			// -------------------------------------------------------------
 
-			// store prev iter to revert in case the step results in a collision
-			// memcpy(tminus_x_p, x_p, particle_size);
-			// memcpy(tminus_v_p, v_p, particle_size);
-			// memcpy(tminus_g_p, g_p, particle_size);
+			// // ---[ find closest elite ]------------------------------------
+			// if ((iter + 1) % shuffle_interval == 0) {
+			// 	for (int i = 0; i < eliten; i++) {
+			// 		double p_e_similarity = it_eigv_similarity_check(tminus_pb_IT_eigval_p, &swarm_props->tminus_pb_IT_eigval[3 * elites[i]]);
+			// 		if (p_e_similarity < similarity_thresh) {
+			// 			for (int d = 0; d < dim; d++) {
+			// 				x_p[d] += ((double) rand_r(&swarm_seeds[p]) / RAND_MAX) * 2 * max_x_perturbation - max_x_perturbation;
+			// 				v_p[d] = ((double) rand_r(&swarm_seeds[p]) / RAND_MAX) * 2 * max_v_perturbation - max_v_perturbation;
+			// 				v_p[d] = (v_p[d] > v_max) ? v_max : v_p[d];
+			// 				v_p[d] = (v_p[d] < - v_max) ? - v_max : v_p[d];
+			// 			}
+			// 			goto center;
+			// 		}
+			// 	}
+			// }
+			// // -------------------------------------------------------------
 
 			// calc velocity update
-			unsigned int* seed = &swarm_seeds[p];
+			// unsigned int* seed = &swarm_seeds[p];
 			for (int d = 0; d < dim; d++) {
-				double r1 = (double) rand_r(seed) / RAND_MAX;
-				double r2 = (double) rand_r(seed) / RAND_MAX;
+				double r1 = (double) rand_r(&seed) / RAND_MAX;
+				double r2 = (double) rand_r(&seed) / RAND_MAX;
 
 				v_p[d] *= w;
 				v_p[d] += c1 * r1 * (tminus_pb_x_p[d] - x_p[d]);
@@ -424,111 +445,52 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 			}
 
 			// center to com
+			// center:
 			calc_com(x_p, atomn, const_arr->weights_vec, mol_weight, com_t);
 			shift_to(x_p, com_t, dim);
 			shift_to(v_p, com_t, dim);
 
-			double avg_sq_cluster_radius = calc_avg_sq_cluster_radius(atomn, dim, x_p);
-
-			// calc lj energy for particle p and check for step validity
-			// if the step is invalid send the velocity to the oposite direction and half it
-			// while keeping previous pos and energy
-			double energy, g_norm_sq_p;
-			int invalid_step = lennard_jones(CALC_HESS, x_p, atomn, const_arr, &energy, g_p, &g_norm_sq_p, H_p);
-			int is_dissociated = dissociation_check(atomn, x_p, const_arr->s2_m, adj_m_t, discovered_t);
+			// big calcs for the cost function go here.
+			// if the step results in an atom colission then half the particles velocity
+			// and send it to the oposite direction
+			int invalid_step = cost_function(
+				dim, atomn, const_arr,
+				trans_vec[0], x_p,
+				IT_eigval_p, IT_eigvec_p,
+				rot_vec_t,
+				e_p, g_p, g_norm_sq_p,
+				H_p, H_eigval_p, H_eigvec_p,
+				(int*) internal_dim_p,
+				g_mwc_t, f_t, H_mwc_t,
+				v_t, D_t,
+				H_DT_int_t,
+				H_int_t,
+				k_mode_m_t, i_mode_m_t,
+				prfo_step_int_t, prfo_step_t
+			);
 			if (invalid_step) {
-				for (int d = 0; d < dim; d++) {
-					v_p[d] =  - 0.5 * tminus_v_p[d];
-					x_p[d] = tminus_x_p[d];
-					g_p[d] = tminus_g_p[d];
-				}
+				restore_particle(dim, p, particle_size, swarm, swarm_props);
+				for (int d = 0; d < dim; d++)
+					v_p[d] = - 0.5 * tminus_v_p[d];
 				continue;
 			}
 
-
-			// ---[ project external modes out ]----------------------------
-			//
-			// the particle is already shifted to com so next calculate the inertia tensor eigenvals and eigenvecs
-			it_diag(x_p, atomn, const_arr->weights_vec, IT_eigval_p, IT_eigvec_p);
-
-			// the translational and rotational modes of the hessian have zero eigenvalues only on stationary points.
-			// so i need to separate translation and rotation out (source Gaussian docs)
-
-			const int intn = int_transformation_gen(
-				dim, atomn, const_arr,
-				*trans_vec, rot_vec_t,
-				IT_eigvec_p,
-				x_p,
-				H_p, H_mwc_t,
-				v_t,
-				D_t
-			);
-			dim_int[p] = intn;
-			double* D_int_t = &D_t[dim * (dim - intn)];
-
-			// D is the tranformation matrix that projects out the translational and rotational modes
-			// also D is a row matrix so to get the internal coordinates hessian i do Hᵢₙₜ = Dᵢₙₜ * H * Dᵢₙₜᵀ
-			// where D_int is the later 3N - extn splice of D
-
-			cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, dim, intn, dim, 1, H_mwc_t, dim, D_int_t, dim, 0, H_DT_int_t, intn);
-			cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, intn, intn, dim, 1, D_int_t, dim, H_DT_int_t, intn, 0, H_int_t, intn);
-			//
-			// -------------------------------------------------------------
-
-			// calc hessian eigvals
-			memcpy(H_eigvec_p, H_int_t, intn * intn * sizeof(double));
-			LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', intn, H_eigvec_p, intn, H_eigval_p);
-
-			// ---[ PRFO step ]---------------------------------------------
-			//
-			double prfo_step[intn];
-			double prfo_k_mode[intn];
-			double prfo_i_mode[intn];
-			PRFO_step(
-				dim, intn, 1, const_arr,
-				g_p, H_eigval_p, H_eigvec_p,
-				D_int_t,
-				g_mwc_t, f_t,
-				k_mode_m_t, i_mode_m_t,
-				prfo_step
-			);
-
-			double step_norm_sq = 0;
-			for (int d = 0; d < intn; d++)
-				step_norm_sq += prfo_step[d] * prfo_step[d];
-			//
-			// -------------------------------------------------------------
-
-			double score = score_f(dim, intn, energy, g_norm_sq_p, step_norm_sq, avg_sq_cluster_radius, H_eigval_p);
+			*f_p = score_f(dim, *e_p, v_p, prfo_step_t);
 			double prev_score = *tminus_pb_f_p;
 
-			if (score < prev_score) {
-				*pb_e_p = energy;
-				*pb_g_norm_sq_p = g_norm_sq_p;
-				*pb_f_p = score;
-				memcpy(pb_x_p, x_p, particle_size);
-				memcpy(pb_g_p, g_p, particle_size);
-				memcpy(pb_H_p, H_p, dim * particle_size);
-				memcpy(pb_H_eigval_p, H_eigval_p, particle_size);
-				memcpy(pb_H_eigvec_p, H_eigvec_p, dim * particle_size);
-				for (int i = 0; i < 3; i++)
-					swarm_props->pb_IT_eigval[3 * p + i] = swarm_props->IT_eigval[3 * p + i];
+			if (*f_p < prev_score) {
+				if (is_elite[p] || lb_idx == p) {
+					for (int d = 0; d < dim; d++) {
+						v_p[d] = prfo_step_t[d];
 
-				// store the internal mode dimensions for p
-				pb_dim_int[p] = dim_int[p];
+						v_p[d] = (v_p[d] > v_max) ? v_max : v_p[d];
+						v_p[d] = (v_p[d] < - v_max) ? - v_max : v_p[d];
+					}
+				}
+				update_particle_pb(dim, p, particle_size, swarm, swarm_props);
 			}
 		}
 		// ---[ any serial job that needs to be done ]------------------
-
-		// update pb of prev iter
-		memcpy(swarm->tminus_pb_x, swarm->pb_x, swarm_size * particle_size);
-		memcpy(swarm->tminus_pb_g, swarm->pb_g, swarm_size * particle_size);
-		memcpy(swarm->tminus_pb_e, swarm->pb_e, swarm_size * sizeof(double));
-		memcpy(swarm->tminus_pb_g_norm_sq, swarm->pb_g_norm_sq, swarm_size * sizeof(double));
-		memcpy(swarm->tminus_pb_f, swarm->pb_f, swarm_size * sizeof(double));
-		memcpy(swarm_props->tminus_pb_H, swarm_props->pb_H, swarm_size * dim * particle_size);
-		memcpy(swarm_props->tminus_pb_H_eigval, swarm_props->pb_H_eigval, swarm_size * particle_size);
-		memcpy(swarm_props->tminus_pb_H_eigvec, swarm_props->pb_H_eigvec, swarm_size * dim * particle_size);
 
 		// update elites arr
 		for (int p = 0; p < swarm_size; p++)
@@ -536,6 +498,11 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 
 		ref_score = swarm->pb_f;
 		qsort(scoreboard, swarm_size, sizeof(int), sort_elites);
+
+		// for (int k = 0; k < eliten; k++) {
+		// 	is_elite[scoreboard[k]] = 1;
+		// 	elites[k] = scoreboard[k];
+		// }
 
 		// set the condition for the elites to be a different structure than the already existing ones
 		elites[0] = scoreboard[0];
@@ -561,26 +528,25 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 	// ===[ PSO OPT RUN END ]=======================================
 	// =============================================================
 
-	double uniqueness_m[swarm_size * swarm_size];
-	for (int i = 0; i < swarm_size; i++) {
-		double* coefs_p1 = &swarm_props->pb_IT_eigval[3 * i];
-		for (int j = 0; j < swarm_size; j++) {
-			double* coefs_p2 = &swarm_props->pb_IT_eigval[3 * j];
-			double eigv_norm_sq = it_eigv_similarity_check(coefs_p1, coefs_p2);
-			uniqueness_m[swarm_size * i + j] = eigv_norm_sq;
-		}
-	}
+	// double uniqueness_m[swarm_size * swarm_size];
+	// for (int i = 0; i < swarm_size; i++) {
+	// 	double* coefs_p1 = &swarm_props->pb_IT_eigval[3 * i];
+	// 	for (int j = 0; j < swarm_size; j++) {
+	// 		double* coefs_p2 = &swarm_props->pb_IT_eigval[3 * j];
+	// 		double eigv_norm_sq = it_eigv_similarity_check(coefs_p1, coefs_p2);
+	// 		uniqueness_m[swarm_size * i + j] = eigv_norm_sq;
+	// 	}
+	// }
 	// matrix_print_flat("uniqueness matrix:\n", uniqueness_m, swarm_size, swarm_size);
 
 	printf("\nswarm converged to:\n");
 	for (int k = 0; k < swarm_size; k++) {
 		int idx_p = scoreboard[k];
 		int im_freqn = 0;
-		int intn = pb_dim_int[idx_p];
+		int intn = swarm_props->pb_internal_dim[idx_p];
 		for (int i = 0; i < intn; i++)
 			if (swarm_props->pb_H_eigval[dim * idx_p + i] < 0)
 				im_freqn++;
-		double avg_sq_cluster_radius = calc_avg_sq_cluster_radius(atomn, dim, &swarm->pb_x[idx_p * dim]);
 		printf("rank %3d (p = %3d): E = %12.8f kj/mol, ||∇E||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %.4E",
 			k + 1,
 			idx_p + 1,
@@ -596,27 +562,69 @@ Swarm* pso_run(Atoms* atoms, int swarm_size, int max_iter, int eliten) {
 		printf("\n");
 	}
 
-	// printf("\nbest geom:\n");
-	// for (int i = 0; i < atomn; i++) {
-	// 	printf("%s\t%12.8f\t%12.8f\t%12.8f\n", atoms->types[i], swarm->pb_x[indices[0] * i], swarm->pb_x[indices[0] * i + 1], swarm->pb_x[indices[0] * i + 2]);
-	// }
-	// printf("\n");
+	FILE* wfinal = fopen("outfile.out", "w");
+	for (int k = 0; k < swarm_size; k++) {
+		int p = scoreboard[k];
+		int im_freqn = 0;
+		int intn = swarm_props->pb_internal_dim[p];
+		for (int i = 0; i < intn; i++)
+			if (swarm_props->pb_H_eigval[dim * p + i] < 0)
+				im_freqn++;
+		double v_norm_sq_p = sq_norm(dim, &swarm->pb_v[dim * p]);
 
-	// FILE* wfinal = fopen("final_geoms.xyz", "w");
-	// fprintf(wfinal, "%d\n\n", atomn * swarm_size);
+		fprintf(wfinal,
+			"\n---[ RANK %3d \t PARTICLE %3d ]---------------------------------\n"
+			">> ENERGY = %12.8f kj/mol, ||∇||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %4E"
+			"\n>> ||VELOCITY||² = %12.8f, IT {λ₁, λ₂, λ₃} = {%8.4f, %8.4f, %8.4f}",
+			k + 1,
+			p + 1,
+			swarm->pb_e[p],
+			swarm->pb_g_norm_sq[p],
+			im_freqn,
+			swarm_props->pb_H_eigval[dim * p + 0],
+			swarm->pb_f[p],
+			v_norm_sq_p, 
+			swarm_props->pb_IT_eigval[3 * p],
+			swarm_props->pb_IT_eigval[3 * p + 1],
+			swarm_props->pb_IT_eigval[3 * p + 2]
+		);
+		if (is_elite[p])
+			fprintf(wfinal, "\t <--- is elite");
+		fprintf(wfinal,
+			"\n>> GEOM:\n"
+			"%d\n\n",
+			atomn
+		);
+		double* pb_x_p = &swarm->pb_x[p * dim];
+		for (int a = 0; a < atomn; a++) {
+			fprintf(wfinal, "P%d\t%18.12f\t%18.12f\t%18.12f\n", p + 1, pb_x_p[3 * a], pb_x_p[3 * a + 1], pb_x_p[3 * a + 2]);
+		}
+		fprintf(wfinal, "\n>> VELOCITY VECTOR:\n");
+		double* pb_v_p = &swarm->pb_v[p * dim];
+		for (int d = 0; d < dim; d++)
+			fprintf(wfinal, "%3d\t%12.8f\n", d + 1, pb_v_p[d]);
+		fprintf(wfinal, "\n");
+	}
+	fclose(wfinal);
+
+	// matrix_print_flat("best velocity:", &swarm->pb_v[dim * scoreboard[0]], dim, 1);
+
+	// fprintf(wfinal,
+	// 	 "%d\n\n", atomn * swarm_size);
 	// for (int p = 0; p < swarm_size; p++) {
 	// 	double* pb_x_p = &swarm->pb_x[p * dim];
 	// 	for (int a = 0; a < atomn; a++) {
 	// 		fprintf(wfinal, "P%d\t%18.12f\t%18.12f\t%18.12f\n", p + 1, pb_x_p[3 * a], pb_x_p[3 * a + 1], pb_x_p[3 * a + 2]);
 	// 	}
 	// }
-	// fclose(wfinal);
 
+
+
+	free(swarm);
 	free(swarm_props);
-	free(kabsch_block);
+
+	// free(kabsch_block);
 	free(const_arr);
 	free(scratch);
 	free(iscratch);
-
-	return swarm;
 }
