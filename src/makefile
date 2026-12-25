@@ -6,20 +6,21 @@ debug := true
 # =============================================================
 
 # ===[ file vars ]=============================================
-TARGET := executablename
+BUILD_DIR := ../build
+TARGET := $(BUILD_DIR)/executablename
 COMMON_DIR ?= $(HOME)/projects/c-lmao/math-temps
 CC := gcc
-SRCS := main.c $(COMMON_DIR)/universal.c read_write.c core_funcs.c pso_run.c helper_funcs.c test.c
+SRCS := main.c pso_run.c core_funcs.c helper_funcs.c read_write.c test.c universal.c mkl-math.c
 # =============================================================
 
 ifeq ($(arch), intel)
 	lib_dir := /opt/intel/oneapi/mkl/latest
 	LDFLAGS := -L$(lib_dir)/lib/intel64 -Wl,-rpath,$(lib_dir)/lib/intel64 -lmkl_rt -lm -lpthread -ldl
-	SRCS += $(COMMON_DIR)/mkl-math.c
+	# SRCS += $(COMMON_DIR)/mkl-math.c
 else ifeq ($(arch), amd)
 	lib_dir := /opt/AMD/aocl/aocl-linux-gcc-5.3.0/gcc/MT
 	LDFLAGS := -L$(lib_dir)/lib -Wl,-rpath,$(lib_dir)/lib -laoclutils -lflame -lblis-mt -lm
-	SRCS += $(COMMON_DIR)/aocl-math.c
+	# SRCS += $(COMMON_DIR)/aocl-math.c
 else
 	lib_dir :=
 	LDFLAGS := -lm
@@ -34,15 +35,15 @@ endif
 
 INCLUDES := -I$(lib_dir)/include -I$(COMMON_DIR)
 
-OBJS := $(SRCS:.c=.o)
-DEPS := $(SRCS:.c=.d)
+OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SRCS))
+DEPS := $(patsubst %.c,$(BUILD_DIR)/%.d,$(SRCS))
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) $(OBJS) -o $@ $(LDFLAGS)
 
-%.o: %.c
+$(BUILD_DIR)/%.o: %.c
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
 -include $(DEPS)
@@ -51,4 +52,4 @@ clean:
 	rm -f $(OBJS) $(TARGET) $(DEPS)
 
 test:
-	echo ${arch}
+	echo ${OBJS} $(TARGET) $(DEPS)

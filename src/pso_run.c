@@ -134,9 +134,7 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 	const int dim = 3 * atomn;
 	const size_t particle_size = dim * sizeof(double);
 	const int uniq_comb = (atomn * atomn - atomn) / 2;
-	const int search_party = swarm_size;
 	const int guessn = guess_geoms->guessn;
-	const int guess_swap_p = search_party / guessn;
 
 	// pre calc constants
 	Constants* const_arr = precalc_const(atomn, guess_geoms->types, ATOM_TYPE_BUFFER);
@@ -153,13 +151,13 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 	// ---[ PSO PARAMS ]--------------------------------------------
 	// const double max_x_perturbation = 0.75 *  mean_sigma;
 	// const double max_v_perturbation = 0.03 * mean_sigma;
-	const double max_x_perturbation = 0.75 *  mean_sigma;
-	const double max_v_perturbation = 0.03 * mean_sigma;
+	const double max_x_perturbation = 0.50 *  mean_sigma;
+	const double max_v_perturbation = 0.20 * mean_sigma;
 
 	// const double w_start = 0.9, w_end = 0.4;
 	const double w_start = 0.749, w_end = 0.749;
 	// const double v_max_start = 0.6 * mean_sigma, v_max_end = 0.05 * mean_sigma;
-	const double v_max_start = 0.6 * mean_sigma, v_max_end = 0.200 * mean_sigma;
+	const double v_max_start = 1.0 * mean_sigma, v_max_end = 1.000 * mean_sigma;
 	const int explor_iter_max = 1000;
 	const int explor_iter = (max_iter < explor_iter_max) ? max_iter : explor_iter_max;
 
@@ -211,14 +209,13 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 	Scratch* scratch = NULL;
 	IntScratch* iscratch = NULL;
 
-	swarm_alloc(search_party, dim, 4 * swarm_mem_size, 4 * swarm_props_mem_size, &swarm, &swarm_props);
-	scratch_alloc(search_party, dim, atomn, &scratch, &iscratch);
+	swarm_alloc(swarm_size, dim, 4 * swarm_mem_size, 4 * swarm_props_mem_size, &swarm, &swarm_props);
+	scratch_alloc(swarm_size, dim, atomn, &scratch, &iscratch);
 
-	// // create a seed for each particle bc rand is not thread safe
-	// unsigned int swarm_seeds[search_party];
-	// for (int p = 0; p < search_party; p++)
-	// 	swarm_seeds[p] = (unsigned int) rand() + p * 11;
-	unsigned int seed = 1234;
+	// create a seed for each particle bc rand is not thread safe
+	unsigned int swarm_seeds[swarm_size];
+	for (int p = 0; p < swarm_size; p++)
+		swarm_seeds[p] = (unsigned int) rand();
 
 	// center each guess geom
 	double* com = scratch->particle_com;
@@ -229,10 +226,9 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 
 	// ---[ parallel init ]-----------------------------------------
 	#pragma omp parallel for schedule(guided, 2)
-	for (int p = 0; p < search_party; p++) {
+	for (int p = 0; p < swarm_size; p++) {
 
-		int guess_p = p / guess_swap_p;
-		guess_p = (guess_p >= guessn) ? guessn - 1 : guess_p;
+		int guess_idx_p = p * guessn / swarm_size;
 
 		int thread_number = omp_get_thread_num();
 		Scratch* thread_scratch = &scratch[thread_number];
@@ -240,11 +236,13 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 
 		// init all swarm variables
 		#include "./var_init.inc"
+		
+		unsigned int seed_p = swarm_seeds[p];
 
 		re_init:
 		for (int d = 0; d < dim; d++) {
-			x_p[d] = guess_geoms->coords[dim * guess_p + d] + ((double) rand_r(&seed) / RAND_MAX) * 2 * max_x_perturbation - max_x_perturbation;
-			v_p[d] = ((double) rand_r(&seed) / RAND_MAX) * 2 * max_v_perturbation - max_v_perturbation;
+			x_p[d] = guess_geoms->coords[dim * guess_idx_p + d] + ((double) rand_r(&seed_p) / RAND_MAX) * 2 * max_x_perturbation - max_x_perturbation;
+			v_p[d] = ((double) rand_r(&seed_p) / RAND_MAX) * 2 * max_v_perturbation - max_v_perturbation;
 		}
 
 		// center to com
@@ -287,65 +285,6 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 		is_elite[scoreboard[k]] = 1;
 		elites[k] = scoreboard[k];
 	}
-	// -------------------------------------------------------------
-
-	// ---[ keep only the best from the search party ]--------------
-	// Swarm* tmp_swarm = NULL;
-	// SwarmProperties* tmp_swarm_props = NULL;
-	// Kabsch_Arrays* tmp_kabsch_block = NULL;
-	// Scratch* tmp_scratch = NULL;
-	// IntScratch* tmp_iscratch = NULL;
-	//
-	// swarm_alloc(swarm_size, dim, &tmp_swarm, &tmp_swarm_props, &tmp_kabsch_block);
-	// scratch_alloc(swarm_size, dim, atomn, &tmp_scratch, &tmp_iscratch);
-	//
-	// for (int k = 0; k < swarm_size; k++) {
-	// 	int idx = scoreboard[k];
-	// 	memcpy(&tmp_swarm->x[dim * k], &swarm->x[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->v[dim * k], &swarm->v[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->g[dim * k], &swarm->g[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->pb_x[dim * k], &swarm->pb_x[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->pb_g[dim * k], &swarm->pb_g[dim * idx], particle_size);
-	// 	tmp_swarm->pb_e[k] = swarm->pb_e[idx];
-	// 	tmp_swarm->pb_f[k] = swarm->pb_f[idx];
-	// 	tmp_swarm->pb_g_norm_sq[k] = swarm->pb_g_norm_sq[idx];
-	//
-	// 	memcpy(&tmp_swarm->tminus_x[dim * k], &swarm->tminus_x[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->tminus_v[dim * k], &swarm->tminus_v[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->tminus_g[dim * k], &swarm->tminus_g[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->tminus_pb_x[dim * k], &swarm->tminus_pb_x[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm->tminus_pb_g[dim * k], &swarm->tminus_pb_g[dim * idx], particle_size);
-	// 	tmp_swarm->tminus_pb_e[k] = swarm->tminus_pb_e[idx];
-	// 	tmp_swarm->tminus_pb_f[k] = swarm->tminus_pb_f[idx];
-	// 	tmp_swarm->tminus_pb_g_norm_sq[k] = swarm->tminus_pb_g_norm_sq[idx];
-	//
-	// 	memcpy(&tmp_swarm_props->H[dim * dim * k], &swarm_props->H[dim * dim * idx], dim * particle_size);
-	// 	memcpy(&tmp_swarm_props->H_eigval[dim * k], &swarm_props->H_eigval[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm_props->H_eigvec[dim * dim * k], &swarm_props->H_eigvec[dim * dim * idx], dim * particle_size);
-	// 	memcpy(&tmp_swarm_props->IT_eigval[3 * k], &swarm_props->IT_eigval[3 * idx], 3 * sizeof(double));
-	// 	memcpy(&tmp_swarm_props->IT_eigvec[9 * k], &swarm_props->IT_eigvec[9 * idx], 9 * sizeof(double));
-	// 	memcpy(&tmp_swarm_props->pb_H[dim * dim * k], &swarm_props->pb_H[dim * dim * idx], dim * particle_size);
-	// 	memcpy(&tmp_swarm_props->pb_H_eigval[dim * k], &swarm_props->pb_H_eigval[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm_props->pb_H_eigvec[dim * dim * k], &swarm_props->pb_H_eigvec[dim * dim * idx], dim * particle_size);
-	// 	memcpy(&tmp_swarm_props->pb_IT_eigval[3 * k], &swarm_props->pb_IT_eigval[3 * idx], 3 * sizeof(double));
-	// 	memcpy(&tmp_swarm_props->tminus_pb_H[dim * dim * k], &swarm_props->tminus_pb_H[dim * dim * idx], dim * particle_size);
-	// 	memcpy(&tmp_swarm_props->tminus_pb_H_eigval[dim * k], &swarm_props->tminus_pb_H_eigval[dim * idx], particle_size);
-	// 	memcpy(&tmp_swarm_props->tminus_pb_H_eigvec[dim * dim * k], &swarm_props->tminus_pb_H_eigvec[dim * dim * idx], dim * particle_size);
-	// 	memcpy(&tmp_swarm_props->tminus_pb_IT_eigval[3 * k], &swarm_props->tminus_pb_IT_eigval[3 * idx], 3 * sizeof(double));
-	//
-	// 	tmp_swarm_props->internal_dim[k] = swarm_props->internal_dim[idx];
-	// 	tmp_swarm_props->pb_internal_dim[k] = swarm_props->pb_internal_dim[idx];
-	// }
-	// Swarm* temp_s = swarm;							swarm = tmp_swarm;					tmp_swarm = temp_s;
-	// free(tmp_swarm);
-	// SwarmProperties* temp_sp = swarm_props;			swarm_props = tmp_swarm_props;		tmp_swarm_props = temp_sp;
-	// free(tmp_swarm_props);
-	// Kabsch_Arrays* temp_k = kabsch_block;			kabsch_block = tmp_kabsch_block;	tmp_kabsch_block = temp_k;
-	// free(tmp_kabsch_block);
-	// Scratch* temp_sc = scratch;						scratch = tmp_scratch;				tmp_scratch = temp_sc;
-	// free(tmp_scratch);
-	// IntScratch* temp_isc = iscratch;				iscratch = tmp_iscratch;			tmp_iscratch = temp_isc;
-	// free(tmp_iscratch);
 	// -------------------------------------------------------------
 
 
@@ -410,28 +349,11 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 			double c2_p = (is_elite[p]) ? 0 : c2;
 			// -------------------------------------------------------------
 
-			// // ---[ find closest elite ]------------------------------------
-			// if ((iter + 1) % shuffle_interval == 0) {
-			// 	for (int i = 0; i < eliten; i++) {
-			// 		double p_e_similarity = it_eigv_similarity_check(tminus_pb_IT_eigval_p, &swarm_props->tminus_pb_IT_eigval[3 * elites[i]]);
-			// 		if (p_e_similarity < similarity_thresh) {
-			// 			for (int d = 0; d < dim; d++) {
-			// 				x_p[d] += ((double) rand_r(&swarm_seeds[p]) / RAND_MAX) * 2 * max_x_perturbation - max_x_perturbation;
-			// 				v_p[d] = ((double) rand_r(&swarm_seeds[p]) / RAND_MAX) * 2 * max_v_perturbation - max_v_perturbation;
-			// 				v_p[d] = (v_p[d] > v_max) ? v_max : v_p[d];
-			// 				v_p[d] = (v_p[d] < - v_max) ? - v_max : v_p[d];
-			// 			}
-			// 			goto center;
-			// 		}
-			// 	}
-			// }
-			// // -------------------------------------------------------------
-
 			// calc velocity update
-			// unsigned int* seed = &swarm_seeds[p];
+			unsigned int seed_p = swarm_seeds[p];
 			for (int d = 0; d < dim; d++) {
-				double r1 = (double) rand_r(&seed) / RAND_MAX;
-				double r2 = (double) rand_r(&seed) / RAND_MAX;
+				double r1 = (double) rand_r(&seed_p) / RAND_MAX;
+				double r2 = (double) rand_r(&seed_p) / RAND_MAX;
 
 				v_p[d] *= w;
 				v_p[d] += c1 * r1 * (tminus_pb_x_p[d] - x_p[d]);
@@ -562,50 +484,50 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 		printf("\n");
 	}
 
-	FILE* wfinal = fopen("outfile.out", "w");
-	for (int k = 0; k < swarm_size; k++) {
-		int p = scoreboard[k];
-		int im_freqn = 0;
-		int intn = swarm_props->pb_internal_dim[p];
-		for (int i = 0; i < intn; i++)
-			if (swarm_props->pb_H_eigval[dim * p + i] < 0)
-				im_freqn++;
-		double v_norm_sq_p = sq_norm(dim, &swarm->pb_v[dim * p]);
-
-		fprintf(wfinal,
-			"\n---[ RANK %3d \t PARTICLE %3d ]---------------------------------\n"
-			">> ENERGY = %12.8f kj/mol, ||∇||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %4E"
-			"\n>> ||VELOCITY||² = %12.8f, IT {λ₁, λ₂, λ₃} = {%8.4f, %8.4f, %8.4f}",
-			k + 1,
-			p + 1,
-			swarm->pb_e[p],
-			swarm->pb_g_norm_sq[p],
-			im_freqn,
-			swarm_props->pb_H_eigval[dim * p + 0],
-			swarm->pb_f[p],
-			v_norm_sq_p, 
-			swarm_props->pb_IT_eigval[3 * p],
-			swarm_props->pb_IT_eigval[3 * p + 1],
-			swarm_props->pb_IT_eigval[3 * p + 2]
-		);
-		if (is_elite[p])
-			fprintf(wfinal, "\t <--- is elite");
-		fprintf(wfinal,
-			"\n>> GEOM:\n"
-			"%d\n\n",
-			atomn
-		);
-		double* pb_x_p = &swarm->pb_x[p * dim];
-		for (int a = 0; a < atomn; a++) {
-			fprintf(wfinal, "P%d\t%18.12f\t%18.12f\t%18.12f\n", p + 1, pb_x_p[3 * a], pb_x_p[3 * a + 1], pb_x_p[3 * a + 2]);
-		}
-		fprintf(wfinal, "\n>> VELOCITY VECTOR:\n");
-		double* pb_v_p = &swarm->pb_v[p * dim];
-		for (int d = 0; d < dim; d++)
-			fprintf(wfinal, "%3d\t%12.8f\n", d + 1, pb_v_p[d]);
-		fprintf(wfinal, "\n");
-	}
-	fclose(wfinal);
+	// FILE* wfinal = fopen("outfile.out", "w");
+	// for (int k = 0; k < swarm_size; k++) {
+	// 	int p = scoreboard[k];
+	// 	int im_freqn = 0;
+	// 	int intn = swarm_props->pb_internal_dim[p];
+	// 	for (int i = 0; i < intn; i++)
+	// 		if (swarm_props->pb_H_eigval[dim * p + i] < 0)
+	// 			im_freqn++;
+	// 	double v_norm_sq_p = sq_norm(dim, &swarm->pb_v[dim * p]);
+	//
+	// 	fprintf(wfinal,
+	// 		"\n---[ RANK %3d \t PARTICLE %3d ]---------------------------------\n"
+	// 		">> ENERGY = %12.8f kj/mol, ||∇||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %4E"
+	// 		"\n>> ||VELOCITY||² = %12.8f, IT {λ₁, λ₂, λ₃} = {%8.4f, %8.4f, %8.4f}",
+	// 		k + 1,
+	// 		p + 1,
+	// 		swarm->pb_e[p],
+	// 		swarm->pb_g_norm_sq[p],
+	// 		im_freqn,
+	// 		swarm_props->pb_H_eigval[dim * p + 0],
+	// 		swarm->pb_f[p],
+	// 		v_norm_sq_p, 
+	// 		swarm_props->pb_IT_eigval[3 * p],
+	// 		swarm_props->pb_IT_eigval[3 * p + 1],
+	// 		swarm_props->pb_IT_eigval[3 * p + 2]
+	// 	);
+	// 	if (is_elite[p])
+	// 		fprintf(wfinal, "\t <--- is elite");
+	// 	fprintf(wfinal,
+	// 		"\n>> GEOM:\n"
+	// 		"%d\n\n",
+	// 		atomn
+	// 	);
+	// 	double* pb_x_p = &swarm->pb_x[p * dim];
+	// 	for (int a = 0; a < atomn; a++) {
+	// 		fprintf(wfinal, "P%d\t%18.12f\t%18.12f\t%18.12f\n", p + 1, pb_x_p[3 * a], pb_x_p[3 * a + 1], pb_x_p[3 * a + 2]);
+	// 	}
+	// 	fprintf(wfinal, "\n>> VELOCITY VECTOR:\n");
+	// 	double* pb_v_p = &swarm->pb_v[p * dim];
+	// 	for (int d = 0; d < dim; d++)
+	// 		fprintf(wfinal, "%3d\t%12.8f\n", d + 1, pb_v_p[d]);
+	// 	fprintf(wfinal, "\n");
+	// }
+	// fclose(wfinal);
 
 	// matrix_print_flat("best velocity:", &swarm->pb_v[dim * scoreboard[0]], dim, 1);
 

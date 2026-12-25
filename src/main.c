@@ -9,6 +9,14 @@
 #include "core_funcs.h"
 #include "universal.h"
 
+typedef struct {
+	Mol* guess_geoms;
+	int swarm_size;
+	int max_iter;
+	int eliten;
+
+} PSO_Parameters;
+
 void free_atoms(Atoms* atoms) {
 	free(atoms->coords);
 	for (int i = 0; i < atoms->atomn; i++)
@@ -32,7 +40,7 @@ int main(void) {
 
 	int guessn = 1;
 	char* guess_files[1] = {
-		"./Ar7_LJ.xyz"
+		"../input/Ar7_LJ.xyz"
 	};
 
 	Mol* guess_geoms = NULL;
