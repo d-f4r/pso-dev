@@ -1,18 +1,16 @@
-# makefile template
+# ---[ makefile temp ]-----------------------------------------
 
-# ===========================================================
-# options: intel, amd, none
+# ===[ options = intel, amd, none ]============================
 arch :=  intel
 debug := true
-# ===========================================================
+# =============================================================
 
-# ===========================================================
-# file vars
+# ===[ file vars ]=============================================
 TARGET := executablename
 COMMON_DIR ?= $(HOME)/projects/c-lmao/math-temps
 CC := gcc
-SRCS := main.c
-# ===========================================================
+SRCS := main.c $(COMMON_DIR)/universal.c read_write.c pso_run.c lj.c
+# =============================================================
 
 ifeq ($(arch), intel)
 	lib_dir := /opt/intel/oneapi/mkl/latest
@@ -28,7 +26,7 @@ else
 endif
 
 ifeq ($(debug), true)
-	CFLAGS := -march=native -fopenmp -std=gnu11 -Wall -Werror -Wno-unused-function -Wno-unused-but-set-variable -Wno-unused-variable -O0 -g -fsanitize=address -MMD
+	CFLAGS := -march=native -fopenmp -std=gnu11 -Wall -Werror -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -O0 -g -fsanitize=address -MMD
 	LDFLAGS += -fsanitize=address
 else
 	CFLAGS := -O3 -march=native -fopenmp -std=gnu11 -Wall -MMD
