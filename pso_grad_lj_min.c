@@ -1,12 +1,12 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <math.h>
 #include <float.h>
+#include <string.h>
 #include <mkl.h>
 #include "main.h"
 #include "lj.h"
-#include "pso_lj_min.h"
+#include "pso_grad_lj_min.h"
 #include "mkl-math.h"
 
 void shift_to_centroid(double* vector_arr, int atomn) {
@@ -37,7 +37,7 @@ typedef struct {
 Kabsch_Arrays* malloc_for_kabsch(int atomn) {
 	size_t block_size = sizeof(Kabsch_Arrays) + (9 + 3 + 9 + 9 + 9 + 3 * atomn + 9) * sizeof(double);
 	Kabsch_Arrays* kabsch_block = calloc( 1, block_size);
-	// H = 3 x 3, S = 3, U = 3 x 3, V^T = 3 x 3, R = 3 x 3, rotated = atomn x 3
+	// H = 3 x 3, S = 3, U = 3 x 3, Vᵀ = 3 x 3, R = 3 x 3, rotated = atomn x 3
 	double* mem = (double*)(kabsch_block + 1);
 
 	kabsch_block->h = mem; mem += 9;
@@ -66,13 +66,13 @@ void kabsch_alignment(double* ref_arr, double* arr_to_align, int atomn, Kabsch_A
 
 	id[0] = 1.0; id[4] = 1.0; id[8] = 1.0;
 
-	// calc covariance matrix H = P^T * Q (3x3)
+	// calc covariance matrix H = PᵀQ (3x3)
 	cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, 3, 3, atomn, 1.0, p, 3, q, 3, 0.0, h, 3);
-	// perform SVD on H, H = USV^T
-	// svd is in fortran & column major so U -> V^T and V^T -> U and i need to swap the pointers after svd
+	// perform SVD on H, H = USVᵀ
+	// svd is in fortran & column major so U -> Vᵀ and Vᵀ -> U and i need to swap the pointers after svd
 	matrix_svd_flat(h, 3, 3, s, u, vt);
 	double* dummy = u; u = vt; vt = dummy;
-	// calculate optimal rotation matrix R = VU^T
+	// calculate optimal rotation matrix R = VUᵀ
 	cblas_dgemm(CblasRowMajor, CblasTrans, CblasTrans, 3, 3, 3, 1.0, vt, 3, u, 3, 0.0, r, 3);
 	// calc det(R), if < 0 then its an improper rotation and V needs to be inverted (z = -z)
 	// and then R recalculated
@@ -83,8 +83,8 @@ void kabsch_alignment(double* ref_arr, double* arr_to_align, int atomn, Kabsch_A
 		vt[6] *= - 1; vt[7] *= - 1; vt[8] *= - 1;
 		cblas_dgemm(CblasRowMajor, CblasTrans, CblasTrans, 3, 3, 3, 1.0, vt, 3, u, 3, 0.0, r, 3);
 	}
-	// rotate P, P = PR^T
-	// (to rotate a row vector its PR^T, PR is for column vectors)
+	// rotate P, P = PRᵀ
+	// (to rotate a row vector its PRᵀ, PR is for column vectors)
 	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, atomn, 3, 3, 1.0, p, 3, r, 3, 0.0, rotated, 3);
 	for (int i = 0; i < 3 * atomn; i++)
 		arr_to_align[i] = rotated[i];
@@ -94,6 +94,7 @@ void kabsch_alignment(double* ref_arr, double* arr_to_align, int atomn, Kabsch_A
 		v[i] = rotated[i];
 
 	// check R for corruption
+	// R needs to be orthogonal: RRᵀ - I = 0
 	// cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, 3, 3, 3, 1.0, r, 3, r, 3, -1.0, id, 3);
 	// printf("\n");
 	// for (int i = 0; i < 3; i++) {
@@ -106,7 +107,7 @@ void kabsch_alignment(double* ref_arr, double* arr_to_align, int atomn, Kabsch_A
 
 #define PERTURBATION(i) ((((double) rand() / RAND_MAX) * 2 * i) - i)
 
-Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
+Swarm* pso_grad_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 	
 	double max_x_perturbation = 2.5;
@@ -121,16 +122,19 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 
 	// init swarm
-	Swarm* swarm = malloc(sizeof(Swarm) + (3 * swarm_size * dim + swarm_size + dim) * sizeof(double));
+	Swarm* swarm = malloc(sizeof(Swarm) + (4 * swarm_size * dim + 2 * swarm_size + 2 * dim) * sizeof(double));
 	if (!swarm) exit(1);
 
 	double* mem = (double*) (swarm + 1);
 
 	swarm->x = mem; mem += swarm_size * dim;
 	swarm->v = mem; mem += swarm_size * dim;
+	swarm->g = mem; mem += swarm_size * dim;
 	swarm->pbest_x = mem; mem += swarm_size * dim;
 	swarm->pbest_value = mem; mem += swarm_size;
+	swarm->g_norm_sq = mem; mem += swarm_size;
 	swarm->gbest_x = mem; mem += dim;
+	swarm->gbest_g = mem; mem += dim;
 
 	swarm->gbest_value = DBL_MAX;
 
@@ -142,7 +146,9 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 	for (int p = 0; p < swarm_size; p++) {
 		double* x_p = &swarm->x[p * dim];
 		double* v_p = &swarm->v[p * dim];
+		double* g_p = &swarm->g[p * dim];
 		double* pbest_x_p = &swarm->pbest_x[p * dim];
+		double* g_norm_sq_p = &swarm->g_norm_sq[p];
 
 		re_init:
 		for (int d = 0; d < dim; d++) {
@@ -154,15 +160,17 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 		shift_to_centroid(v_p, atomn);
 		kabsch_alignment(atoms->coords, x_p, atomn, kabsch_block, v_p);
 
-		double energy;
-		int invalid_step = lj_energy(pbest_x_p, atomn, lj_arr, &energy);
-		if (invalid_step) goto re_init;
-
 		memcpy(pbest_x_p, x_p, dim * sizeof(double));
+
+		double energy;
+		int invalid_step = lj_energy(x_p, atomn, lj_arr, g_p, &energy, g_norm_sq_p);
+		if (invalid_step)
+			goto re_init;
 
 		if (swarm->pbest_value[p] < swarm->gbest_value) {
 			swarm->gbest_value = swarm->pbest_value[p];
 			memcpy(swarm->gbest_x, pbest_x_p, dim * sizeof(double));
+			memcpy(swarm->gbest_g, g_p, dim * sizeof(double));
 		}
 	}
 
@@ -179,6 +187,7 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 	double c2_start = 0.8, c2_end = 2.0;
 	double w_start = 0.9, w_end = 0.4;
 	double v_max_start = 0.6 * mean_sigma, v_max_end = 0.001 * mean_sigma;
+	double e = 1.0E-7;
 	// --------------------------------------------
 
 	int gbest_update_count = 0;
@@ -186,32 +195,38 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 	for (int iter = 0; iter < max_iter; iter++) {
 
-		// w, c1, c2, v_max decay/increase quadratically
+		// w, c1, c2, v_max decay/increase
 		double pso_progress = (double) iter / max_iter;
-		double end_of_run_factor = pso_progress * pso_progress;
+		double end_of_run_factor = pso_progress;
 		double w = w_start - (w_start - w_end) * end_of_run_factor;
 		double v_max = v_max_start - (v_max_start - v_max_end) * end_of_run_factor;
 		double c1 = c1_start - (c1_start - c1_end) * end_of_run_factor;
 		double c2 = c2_start - (c2_start - c2_end) * end_of_run_factor;
+		double c3 = 0.005 * v_max;
 
 		for (int p = 0; p < swarm_size; p++) {
 			double* x_p = &swarm->x[p * dim];
 			double* v_p = &swarm->v[p * dim];
+			double* g_p = &swarm->g[p * dim];
 			double* pbest_x_p = &swarm->pbest_x[p * dim];
+			double* g_norm_sq_p = &swarm->g_norm_sq[p];
 			double* gbest_x_p = swarm->gbest_x;
+			double* gbest_g_p = swarm->gbest_g;
 
 			// store prev positions to revert if the step results in a collisoin
 			double prev_x_p[dim];
-			double prev_v_p[dim];
 			memcpy(prev_x_p, x_p, dim * sizeof(double));
-			memcpy(prev_v_p, v_p, dim * sizeof(double));
 
 			// update velocity
 			for (int d = 0; d < dim; d++) {
 				double r1 = (double) rand() / RAND_MAX;
 				double r2 = (double) rand() / RAND_MAX;
+				double r3 = (double) rand() / RAND_MAX;
 
-				v_p[d] = w * v_p[d] + c1 * r1 * (pbest_x_p[d] - x_p[d]) + c2 * r2 * (gbest_x_p[d] - x_p[d]);
+				// calcuate the gradient term: g_comp = - g / (||g||² + ε), (ε = small)
+				double g_comp = - g_p[d] / (*g_norm_sq_p + e);
+
+				v_p[d] = w * v_p[d] + c1 * r1 * (pbest_x_p[d] - x_p[d]) + c2 * r2 * (gbest_x_p[d] - x_p[d]) + c3 * r3 * g_comp;
 
 				v_p[d] = (v_p[d] > v_max) ? v_max : v_p[d];
 				v_p[d] = (v_p[d] < -v_max) ? -v_max : v_p[d];
@@ -222,14 +237,16 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 
 			shift_to_centroid(x_p, atomn);
 			shift_to_centroid(v_p, atomn);
-			kabsch_alignment(swarm->gbest_x, x_p, atomn, kabsch_block, v_p);
+			kabsch_alignment(swarm->pbest_x, x_p, atomn, kabsch_block, v_p);
 
-			// calc lj energy for particle p
+			// calc lj energy for particle p and check for step validity
+			// if the step is invalid send the velocity to the oposite direction and half it
+			// while keeping previous pos and energy
 			double energy;
-			int invalid_step = lj_energy(x_p, atomn, lj_arr, &energy);
+			int invalid_step = lj_energy(x_p, atomn, lj_arr, g_p, &energy, g_norm_sq_p);
 			if (invalid_step) {
 				for (int d = 0; d < dim; d++) {
-					v_p[d] = - 0.5 * prev_v_p[d];
+					v_p[d] *= - 0.5;
 					x_p[d] = prev_x_p[d];
 				}
 				continue;
@@ -242,6 +259,8 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 				if (energy < swarm->gbest_value) {
 					swarm->gbest_value = energy;
 					memcpy(gbest_x_p, x_p, dim * sizeof(double));
+					memcpy(gbest_g_p, g_p, dim * sizeof(double));
+
 					gbest_update_count++;
 					last_iter_that_updated_gbest = iter;
 				}
@@ -267,24 +286,16 @@ Swarm* pso_min_run(Atoms* atoms, int swarm_size, int max_iter) {
 	for (int i = 0; i < atomn; i++) {
 		printf("%s\t%f\t%f\t%f\n", atoms->types[i], swarm->gbest_x[3 * i], swarm->gbest_x[3 * i + 1], swarm->gbest_x[3 * i + 2]);
 	}
-	printf("\nLJ potential = %f\n", swarm->gbest_value);
+	printf("\nLJ potential = %12.8f\n", swarm->gbest_value);
 	printf("bgest updated %d times\n", gbest_update_count);
 	printf("last iter that gbest updated: %d\n", last_iter_that_updated_gbest);
 	printf("swarm distance avg from gbest = %f\n", dist_avg);
 
-	// gradient calc
-	double* energy_gradient = calloc(dim, sizeof(double));
-	int successful_gradient_calc = lj_energy_gradient(swarm->gbest_x, atomn, lj_arr, energy_gradient);
-	if (successful_gradient_calc != 0)
-		printf("some atoms were too close and gradient calc did not complete to avoid div by 0\n");
-	else {
-		printf("\nenergy gradient:\n");
-		for (int i = 0; i < atomn; i++) {
-			printf("%12.8f\t%12.8f\t%12.8f\n",energy_gradient[3 * i], energy_gradient[3 * i + 1], energy_gradient[3 * i + 2]);
-		}
-		printf("\n");
+	printf("\nenergy gradient:\n");
+	for (int i = 0; i < atomn; i++) {
+		printf("%12.8f\t%12.8f\t%12.8f\n",swarm->gbest_g[3 * i], swarm->gbest_g[3 * i + 1], swarm->gbest_g[3 * i + 2]);
 	}
-	free(energy_gradient);
+	printf("\n");
 
 	free(kabsch_block);
 	free(lj_arr->s_m);

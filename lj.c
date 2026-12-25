@@ -60,9 +60,12 @@ void precalc_lj_const(Atoms* atoms, LJ_Const* lj_arr) {
 	lj_arr->c12_m = c12_m;
 }
 
-int lj_energy(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_out) {
+int lj_energy(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_gradient_arr_out, double* energy_out, double* grad_norm_sq_out) {
+
+	memset(energy_gradient_arr_out, 0, 3 * atomn * sizeof(double));
 
 	double energy = 0;
+	double grad_norm_sq = 0;
 	for (int i = 0; i < atomn; i++) {
 		for (int j = i + 1; j < atomn; j++) {
 			double dx = (atom_arr[3 * i] - atom_arr[3 * j]);
@@ -78,35 +81,10 @@ int lj_energy(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_out)
 			double c6 = lj_arr->c6_m[i][j];
 			double c12 = lj_arr->c12_m[i][j];
 			
-			energy += c12 * inv_r12 - c6 * inv_r6;
-		}
-	}
-	*energy_out = energy;
-	return 0;
-
-	invalid_step:
-	return 1;
-}
-
-int lj_energy_gradient(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_gradient_arr_out) {
-
-	for (int i = 0; i < atomn; i++) {
-		for (int j = i + 1; j < atomn; j++) {
-			double dx = (atom_arr[3 * j] - atom_arr[3 * i]);
-			double dy = (atom_arr[3 * j + 1] - atom_arr[3 * i + 1]);
-			double dz = (atom_arr[3 * j + 2] - atom_arr[3 * i + 2]);
-			double r2 = dx * dx + dy * dy + dz * dz;
-			if (r2 < 0.7 * lj_arr->s2_m[i][j])
-				return 1;
-			double inv_r2 = 1.0 / r2;
-			double inv_r6 = inv_r2 * inv_r2 * inv_r2;
-			double inv_r12 = inv_r6 * inv_r6;
-			
-			double c6 = lj_arr->c6_m[i][j];
-			double c12 = lj_arr->c12_m[i][j];
-
 			double term12 = c12 * inv_r12;
 			double term6 = c6 * inv_r6;
+
+			energy += term12 - term6;
 
 			// gradient calc
 			double dV_ij_over_dx_i = 6.0 * inv_r2 * ( - 2.0 * term12 + term6);
@@ -123,6 +101,50 @@ int lj_energy_gradient(double* atom_arr, int atomn, LJ_Const* lj_arr, double* en
 			energy_gradient_arr_out[3 * j] -= gx;
 			energy_gradient_arr_out[3 * j + 1] -= gy;
 			energy_gradient_arr_out[3 * j + 2] -= gz;
+
+			// calculate the squared gradient norm: ||∇E||² = ∑g²
+			grad_norm_sq += gx * gx + gy * gy + gz * gz;
+		}
+	}
+	*energy_out = energy;
+	*grad_norm_sq_out = grad_norm_sq;
+	return 0;
+
+	invalid_step:
+	return 1;
+}
+
+int lj_energy_gradient(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_gradient_arr) {
+
+	for (int i = 0; i < atomn; i++) {
+		for (int j = i + 1; j < atomn; j++) {
+			double dx = (atom_arr[3 * j] - atom_arr[3 * i]);
+			double dy = (atom_arr[3 * j + 1] - atom_arr[3 * i + 1]);
+			double dz = (atom_arr[3 * j + 2] - atom_arr[3 * i + 2]);
+			double r2 = dx * dx + dy * dy + dz * dz;
+			if (r2 < 0.5 * lj_arr->s2_m[i][j])
+				return 1;
+			double inv_r2 = 1.0 / r2;
+			double inv_r6 = inv_r2 * inv_r2 * inv_r2;
+			double inv_r12 = inv_r6 * inv_r6;
+			
+			double c6 = lj_arr->c6_m[i][j];
+			double c12 = lj_arr->c12_m[i][j];
+
+			double dV_ij_over_dx_i = (- 2.0) * c12 * inv_r12 + c6 * inv_r6;
+			
+			double gx = dV_ij_over_dx_i * dx;
+			double gy = dV_ij_over_dx_i * dy;
+			double gz = dV_ij_over_dx_i * dz;
+
+			energy_gradient_arr[3 * i] += gx;
+			energy_gradient_arr[3 * i + 1] += gy;
+			energy_gradient_arr[3 * i + 2] += gz;
+
+			// ∂V/dxᵢ = - ∂V/dxⱼ
+			energy_gradient_arr[3 * j] = - gx;
+			energy_gradient_arr[3 * j + 1] += gy;
+			energy_gradient_arr[3 * j + 2] += gz;
 		}
 	}
 	return 0;
