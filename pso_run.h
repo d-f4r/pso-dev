@@ -10,6 +10,7 @@ typedef struct {
 	double* gbest_x;
 	double* gbest_g;
 	double gbest_e;
+	double gbest_g_norm_sq;
 } Swarm;
 
 typedef struct {

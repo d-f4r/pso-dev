@@ -13,5 +13,6 @@ typedef struct {
 void precalc_lj_const(Atoms* atoms, LJ_Const* lj_arr);
 int lj_energy(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_gradient_arr, double* energy_out, double* grad_norm_sq_out);
 int lj_energy_gradient(double* atom_arr, int atomn, LJ_Const* lj_arr, double* energy_gradient_arr);
+double rms_p1_p2(double* a, double* b, int atomn, int uniq_comb);
 
 #endif

@@ -120,9 +120,9 @@ int lj_energy_gradient(double* atom_arr, int atomn, LJ_Const* lj_arr, double* en
 
 	for (int i = 0; i < atomn; i++) {
 		for (int j = i + 1; j < atomn; j++) {
-			double dx = (atom_arr[3 * j] - atom_arr[3 * i]);
-			double dy = (atom_arr[3 * j + 1] - atom_arr[3 * i + 1]);
-			double dz = (atom_arr[3 * j + 2] - atom_arr[3 * i + 2]);
+			double dx = (atom_arr[3 * i] - atom_arr[3 * j]);
+			double dy = (atom_arr[3 * i + 1] - atom_arr[3 * j + 1]);
+			double dz = (atom_arr[3 * i + 2] - atom_arr[3 * j + 2]);
 			double r2 = dx * dx + dy * dy + dz * dz;
 			if (r2 < 0.5 * lj_arr->s2_m[i][j])
 				return 1;
@@ -150,4 +150,28 @@ int lj_energy_gradient(double* atom_arr, int atomn, LJ_Const* lj_arr, double* en
 		}
 	}
 	return 0;
+}
+
+double rms_p1_p2(double* a, double* b, int atomn, int uniq_comb) {
+	double rms = 0;
+	for (int i = 0; i < atomn - 1; i++) {
+		for (int j = i + 1; j < atomn; j++) {
+			double da_x = a[3 * i] - a[3 * j];
+			double da_y = a[3 * i + 1] - a[3 * j + 1];
+			double da_z = a[3 * i + 2] - a[3 * j + 2];
+			double da = sqrt(da_x * da_x + da_y * da_y + da_z * da_z);
+
+			double db_x = b[3 * i] - b[3 * j];
+			double db_y = b[3 * i + 1] - b[3 * j + 1];
+			double db_z = b[3 * i + 2] - b[3 * j + 2];
+			double db = sqrt(db_x * db_x + db_y * db_y + db_z * db_z);
+
+			double dp = da - db;
+			rms += dp * dp;
+		}
+	}
+	rms /= uniq_comb;
+	rms = sqrt(rms);
+
+	return rms;
 }
