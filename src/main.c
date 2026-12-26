@@ -41,7 +41,7 @@ int main(void) {
 	PSO_Parameters params = {
 		.guess_geoms = guess_geoms,
 		.swarm_size = 40,
-		.eliten = 4,
+		.eliten = params.swarm_size / 2,
 		.max_iter = 1500,
 		.seed = 1,
 		.x_pert_scalar = 0.50,

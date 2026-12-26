@@ -50,7 +50,7 @@ void shift_to(double* vector_arr, double* dest, int dim);
 void kabsch_optimal_rot(double* ref_arr, double* arr_to_align, int atomn, Kabsch_Arrays* kabsch_block);
 void kabsch_rotation(double* arr_to_rot, int atomn, Kabsch_Arrays* kabsch_block);
 void it_diag(const double* x_p, const int atomn, const double* weights_vec, double* eigval_out, double* eigenvec_out);
-double it_eigv_similarity_check(double* coefs_p1, double* coefs_p2);
+int it_similarity(double* it_eigvals1, double* it_eigvals2, double thresh);
 
 int int_transformation_gen(
 	const int dim,

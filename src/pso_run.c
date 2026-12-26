@@ -148,33 +148,29 @@ void pso_run(PSO_Parameters params) {
 
 	// pre calc constants
 	Constants* const_arr = precalc_const(atomn, guess_geoms->types, ATOM_TYPE_BUFFER);
-	double mean_sigma = 0, mean_epsilon = 0;
-	for (int i = 0; i < atomn; i++)
+	double mean_sigma = 0, mean_epsilon = 0, mean_mass = 0;
+	for (int i = 0; i < atomn; i++) {
+		mean_mass += const_arr->weights_vec[i];
 		for (int j = i + 1; j < atomn; j++) {
 			mean_sigma += const_arr->s_m[atomn * i + j];
 			mean_epsilon += const_arr->e_m[atomn * i + j];
 		}
+	}
 	mean_sigma /= uniq_comb;
 	mean_epsilon /= uniq_comb;
+	mean_mass /= atomn;
 	// -------------------------------------------------------------
 
 	// ---[ PSO PARAMS ]--------------------------------------------
-	// const double max_x_perturbation = 0.75 *  mean_sigma;
-	// const double max_v_perturbation = 0.03 * mean_sigma;
-	const double max_x_perturbation = 0.50 *  mean_sigma;
-	const double max_v_perturbation = 0.20 * mean_sigma;
+	const double max_x_perturbation = x_pert_scalar *  mean_sigma;
+	const double max_v_perturbation = v_pert_scalar * mean_sigma;
 
-	// const double w_start = 0.9, w_end = 0.4;
 	const double w_start = 0.749, w_end = 0.749;
-	// const double v_max_start = 0.6 * mean_sigma, v_max_end = 0.05 * mean_sigma;
 	const double v_max_start = 1.0 * mean_sigma, v_max_end = 1.000 * mean_sigma;
 	const int explor_iter_max = 1000;
 	const int explor_iter = (max_iter < explor_iter_max) ? max_iter : explor_iter_max;
 
-	const double similarity_thresh_start = 0.04;
-	// const double similarity_thresh_start = 1E-7;
-	const double similarity_thresh_end = 0.0001;
-	// const double similarity_thresh_end = 1E-7;
+	const double similarity_thresh = 1E-4 * mean_mass * mean_sigma * mean_sigma;
 
 	// -------------------------------------------------------------
 
@@ -207,6 +203,18 @@ void pso_run(PSO_Parameters params) {
 	// in order to use only one memcpy when updating pbs and prev iter arrays
 	size_t swarm_mem_size = swarm_size * (3 * dim + 3) * sizeof(double);
 	size_t swarm_props_mem_size = swarm_size * ((2 * dim * dim + dim + 12) * sizeof(double) + sizeof(long long int));
+
+	// ---[ RNG init ]----------------------------------------------
+	pcg32_random_t swarm_rng_ptrs[swarm_mem_size];
+
+	// initialize the seed generation based on the master seed
+	pcg32_srandom(seed, 327ULL);
+	for (int p = 0; p < swarm_size; p++) {
+		uint64_t seed_p = pcg32_random();
+		pcg32_srandom_r(&swarm_rng_ptrs[p], seed_p, 327ULL);
+	}
+	// -------------------------------------------------------------
+	
 	// -------------------------------------------------------------
 
 
@@ -220,24 +228,6 @@ void pso_run(PSO_Parameters params) {
 
 	swarm_alloc(swarm_size, dim, 4 * swarm_mem_size, 4 * swarm_props_mem_size, &swarm, &swarm_props);
 	scratch_alloc(swarm_size, dim, atomn, &scratch, &iscratch);
-
-	// // create a seed for each particle bc rand is not thread safe
-	// unsigned int swarm_seeds[swarm_size];
-	// for (int p = 0; p < swarm_size; p++)
-	// 	// swarm_seeds[p] = (unsigned int) rand_r(&seed);
-	// 	swarm_seeds[p] = (unsigned int) rand();
-
-	// ---[ RNG init ]----------------------------------------------
-	pcg32_random_t swarm_rng_ptrs[swarm_mem_size];
-
-	// initialize the seed generation based on the master seed
-	pcg32_srandom(seed, 327ULL);
-	for (int p = 0; p < swarm_size; p++) {
-		uint64_t seed_p = pcg32_random();
-		pcg32_srandom_r(&swarm_rng_ptrs[p], seed_p, 327ULL);
-	}
-	// -------------------------------------------------------------
-	
 
 	// center each guess geom
 	double* com = scratch->particle_com;
@@ -258,11 +248,13 @@ void pso_run(PSO_Parameters params) {
 
 		// init all swarm variables
 		#include "./var_init.inc"
-		
-		re_init:
+
+	re_init:
 		for (int d = 0; d < dim; d++) {
-			x_p[d] = guess_geoms->coords[dim * guess_idx_p + d] + ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32) * 2 * max_x_perturbation - max_x_perturbation;
-			v_p[d] = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32) * 2 * max_v_perturbation - max_v_perturbation;
+			double r_x = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
+			x_p[d] = guess_geoms->coords[dim * guess_idx_p + d] + r_x * 2 * max_x_perturbation - max_x_perturbation;
+			double r_v = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
+			v_p[d] = r_v * 2 * max_v_perturbation - max_v_perturbation;
 		}
 
 		// center to com
@@ -333,8 +325,8 @@ void pso_run(PSO_Parameters params) {
 
 		double c1 = a1 * phi;
 		double c2 = a2 * phi;
-
-		double similarity_thresh = similarity_thresh_start - (similarity_thresh_start - similarity_thresh_end) * end_of_run_factor;
+		// double c1 = 1.49445;
+		// double c2 = 1.49445;
 
 		// store prev iter
 		memcpy((char*) (swarm->tminus_v), (char*) (swarm->v), swarm_mem_size);
@@ -440,34 +432,44 @@ void pso_run(PSO_Parameters params) {
 		ref_score = swarm->pb_f;
 		qsort(scoreboard, swarm_size, sizeof(int), sort_elites);
 
-		// for (int k = 0; k < eliten; k++) {
-		// 	is_elite[scoreboard[k]] = 1;
-		// 	elites[k] = scoreboard[k];
-		// }
-
-		// set the condition for the elites to be a different structure than the already existing ones
-		elites[0] = scoreboard[0];
-		is_elite[scoreboard[0]] = 1;
-		int elite_count = 1, p = 1;
-		while (elite_count < eliten && p < swarm_size) {
-			int unique_elite = 1;
-			for (int k = 0; k < elite_count; k++)
-				if (it_eigv_similarity_check(&swarm_props->pb_IT_eigval[3 * scoreboard[p]], &swarm_props->pb_IT_eigval[3 * elites[k]]) < similarity_thresh) {
-					unique_elite = 0;
-					break;
-				}
-			if (unique_elite) {
-				elites[elite_count] = scoreboard[p]; 
-				is_elite[scoreboard[p]] = 1;
-				elite_count++;
-			}
-			p++;
+		for (int k = 0; k < eliten; k++) {
+			is_elite[scoreboard[k]] = 1;
+			elites[k] = scoreboard[k];
 		}
 	}
 
 	// =============================================================
 	// ===[ PSO OPT RUN END ]=======================================
 	// =============================================================
+
+	// filter out unique converged particles for a clean printout
+	int unique_p_count = 0;
+	int unique_p[swarm_size];
+	for (int k = 0; k < swarm_size; k++) {
+		int idx_k = scoreboard[k];
+		if (swarm->pb_g_norm_sq[idx_k] > g_conv_thresh) continue;
+		double* it_eigvals_k = &swarm_props->pb_IT_eigval[3 * idx_k];
+		for (int u = 0; u < unique_p_count; u++) {
+			int idx_u = unique_p[u];
+			double* it_eigvals_u = &swarm_props->pb_IT_eigval[3 * idx_u];
+			if (it_similarity(it_eigvals_k, it_eigvals_u, similarity_thresh))
+				goto not_unique;
+		}
+		unique_p[unique_p_count] = idx_k;
+		unique_p_count++;
+
+		int im_freqn = 0;
+		int intn = swarm_props->pb_internal_dim[idx_k];
+		for (int i = 0; i < intn; i++)
+			if (swarm_props->pb_H_eigval[dim * idx_k + i] < 0)
+				im_freqn++;
+	
+	not_unique:
+		continue;
+	}
+	// sort the arr with the unique particles based on energy for an even cleaner printout
+	ref_score = swarm->pb_e;
+	qsort(unique_p, unique_p_count, sizeof(int), sort_elites);
 
 	// double uniqueness_m[swarm_size * swarm_size];
 	// for (int i = 0; i < swarm_size; i++) {
@@ -502,6 +504,33 @@ void pso_run(PSO_Parameters params) {
 			printf("\t <--- is elite");
 		printf("\n");
 	}
+
+	// sickass print
+	printf(	"\n+===[ RESULTS ]===============================================\n");
+	for (int k = 0; k < unique_p_count; k++) {
+		int idx_k = unique_p[k];
+
+		// count ifreqs
+		int im_freqn = 0;
+		int intn = swarm_props->pb_internal_dim[idx_k];
+		for (int i = 0; i < intn; i++)
+			if (swarm_props->pb_H_eigval[dim * idx_k + i] < 0)
+				im_freqn++;
+
+		printf(
+		   "| particle %4d: E = %12.8f kj/mol, ||∇E||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %.4E\n",
+			idx_k + 1,
+			swarm->pb_e[idx_k],
+			swarm->pb_g_norm_sq[idx_k],
+			im_freqn,
+			swarm_props->pb_H_eigval[dim * idx_k + 0],
+			swarm->pb_f[idx_k]
+		);
+	}
+	printf("+-------------------------------------------------------------\n");
+	printf("| Total stationary points found: %2d\n", unique_p_count);
+	printf(	"+=============================================================\n\n");
+
 
 	// FILE* wfinal = fopen("outfile.out", "w");
 	// for (int k = 0; k < swarm_size; k++) {

@@ -323,15 +323,14 @@ void it_diag(const double* x_p, const int atomn, const double* weights_vec, doub
 	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', 3, eigenvec_out, 3, eigval_out);
 }
 
-double it_eigv_similarity_check(double* coefs_p1, double* coefs_p2) {
-	double rel_norm_sq = 0;
+int it_similarity(double* it_eigvals1, double* it_eigvals2, double thresh) {
 	for (int i = 0; i < 3; i++) {
-		double rel_diff = (coefs_p1[i] - coefs_p2[i]) / (0.5 * (coefs_p1[i] + coefs_p2[i]) + 1E-8);
-		rel_norm_sq += rel_diff * rel_diff;
+		double rel_diff = (it_eigvals1[i] - it_eigvals2[i]);// / (0.5 * (it_eigvals1[i] + it_eigvals2[i]) + 1E-12);
+		double sq_rel_diff = rel_diff * rel_diff;
+		if (sq_rel_diff < thresh)
+			return 1;
 	}
-	rel_norm_sq /= 3;
-
-	return rel_norm_sq;
+	return 0;
 }
 
 
