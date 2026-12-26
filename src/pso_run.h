@@ -4,6 +4,17 @@
 #include "main.h"
 
 typedef struct {
+	Mol* guess_geoms;
+	int swarm_size;
+	int max_iter;
+	int eliten;
+	unsigned int seed;
+	double x_pert_scalar;
+	double v_pert_scalar;
+	double g_conv_thresh;
+} PSO_Parameters;
+
+typedef struct {
 	double* v;
 	double* x;
 	double* g;
@@ -90,6 +101,6 @@ typedef struct {
 	int* discovered;		// atomn
 } IntScratch;
 
-void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten);
+void pso_run(PSO_Parameters params);
 
 #endif

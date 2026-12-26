@@ -9,14 +9,6 @@
 #include "core_funcs.h"
 #include "universal.h"
 
-typedef struct {
-	Mol* guess_geoms;
-	int swarm_size;
-	int max_iter;
-	int eliten;
-
-} PSO_Parameters;
-
 void free_atoms(Atoms* atoms) {
 	free(atoms->coords);
 	for (int i = 0; i < atoms->atomn; i++)
@@ -46,18 +38,23 @@ int main(void) {
 	Mol* guess_geoms = NULL;
 	read_guess_geom(guess_files, &guess_geoms, guessn);
 
+	PSO_Parameters params = {
+		.guess_geoms = guess_geoms,
+		.swarm_size = 40,
+		.eliten = 4,
+		.max_iter = 1500,
+		.seed = 1,
+		.x_pert_scalar = 0.50,
+		.v_pert_scalar = 0.20,
+		.g_conv_thresh = 1E-3
+	};
+
 	int investigate = 0;
 
-	if (!investigate) {
-		int swarm_size = 40;
-		int eliten = 4;
-		int max_iter = 1500;
-
-		pso_run(guess_geoms, swarm_size, max_iter, eliten);
-
-	} else {
+	if (!investigate)
+		pso_run(params);
+	else
 		test_function(guess_geoms);
-	}
 
 	free(guess_geoms);
 

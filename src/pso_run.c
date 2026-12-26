@@ -11,6 +11,7 @@
 #include "pso_run.h"
 #include "read_write.h"
 #include "universal.h"
+#include "pcg_basic.h"
 
 
 static double* ref_score = NULL;
@@ -127,9 +128,18 @@ double score_f(
 	return (p_norm * exp(e));
 }
 
-void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
+void pso_run(PSO_Parameters params) {
 
 	// ---[ PREREQS ]-----------------------------------------------
+	Mol* guess_geoms = params.guess_geoms;
+	const int swarm_size = params.swarm_size;
+	const int eliten = params.eliten;
+	const int max_iter = params.max_iter;
+	unsigned int seed = params.seed;
+	const double x_pert_scalar = params.x_pert_scalar;
+	const double v_pert_scalar = params.v_pert_scalar;
+	const double g_conv_thresh = params.g_conv_thresh;
+
 	const int atomn = guess_geoms->atomn;
 	const int dim = 3 * atomn;
 	const size_t particle_size = dim * sizeof(double);
@@ -166,7 +176,6 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 	const double similarity_thresh_end = 0.0001;
 	// const double similarity_thresh_end = 1E-7;
 
-	const int shuffle_interval = 4000000;
 	// -------------------------------------------------------------
 
 	// ---[ one off stuff ]-----------------------------------------
@@ -212,10 +221,23 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 	swarm_alloc(swarm_size, dim, 4 * swarm_mem_size, 4 * swarm_props_mem_size, &swarm, &swarm_props);
 	scratch_alloc(swarm_size, dim, atomn, &scratch, &iscratch);
 
-	// create a seed for each particle bc rand is not thread safe
-	unsigned int swarm_seeds[swarm_size];
-	for (int p = 0; p < swarm_size; p++)
-		swarm_seeds[p] = (unsigned int) rand();
+	// // create a seed for each particle bc rand is not thread safe
+	// unsigned int swarm_seeds[swarm_size];
+	// for (int p = 0; p < swarm_size; p++)
+	// 	// swarm_seeds[p] = (unsigned int) rand_r(&seed);
+	// 	swarm_seeds[p] = (unsigned int) rand();
+
+	// ---[ RNG init ]----------------------------------------------
+	pcg32_random_t swarm_rng_ptrs[swarm_mem_size];
+
+	// initialize the seed generation based on the master seed
+	pcg32_srandom(seed, 327ULL);
+	for (int p = 0; p < swarm_size; p++) {
+		uint64_t seed_p = pcg32_random();
+		pcg32_srandom_r(&swarm_rng_ptrs[p], seed_p, 327ULL);
+	}
+	// -------------------------------------------------------------
+	
 
 	// center each guess geom
 	double* com = scratch->particle_com;
@@ -237,12 +259,10 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 		// init all swarm variables
 		#include "./var_init.inc"
 		
-		unsigned int seed_p = swarm_seeds[p];
-
 		re_init:
 		for (int d = 0; d < dim; d++) {
-			x_p[d] = guess_geoms->coords[dim * guess_idx_p + d] + ((double) rand_r(&seed_p) / RAND_MAX) * 2 * max_x_perturbation - max_x_perturbation;
-			v_p[d] = ((double) rand_r(&seed_p) / RAND_MAX) * 2 * max_v_perturbation - max_v_perturbation;
+			x_p[d] = guess_geoms->coords[dim * guess_idx_p + d] + ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32) * 2 * max_x_perturbation - max_x_perturbation;
+			v_p[d] = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32) * 2 * max_v_perturbation - max_v_perturbation;
 		}
 
 		// center to com
@@ -350,10 +370,9 @@ void pso_run(Mol* guess_geoms, int swarm_size, int max_iter, int eliten) {
 			// -------------------------------------------------------------
 
 			// calc velocity update
-			unsigned int seed_p = swarm_seeds[p];
 			for (int d = 0; d < dim; d++) {
-				double r1 = (double) rand_r(&seed_p) / RAND_MAX;
-				double r2 = (double) rand_r(&seed_p) / RAND_MAX;
+				double r1 = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
+				double r2 = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
 
 				v_p[d] *= w;
 				v_p[d] += c1 * r1 * (tminus_pb_x_p[d] - x_p[d]);

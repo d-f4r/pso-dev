@@ -10,7 +10,7 @@ BUILD_DIR := ../build
 TARGET := $(BUILD_DIR)/executablename
 COMMON_DIR ?= $(HOME)/projects/c-lmao/math-temps
 CC := gcc
-SRCS := main.c pso_run.c core_funcs.c helper_funcs.c read_write.c test.c universal.c mkl-math.c
+SRCS := main.c pso_run.c core_funcs.c helper_funcs.c read_write.c test.c universal.c mkl-math.c pcg_basic.c
 # =============================================================
 
 ifeq ($(arch), intel)
