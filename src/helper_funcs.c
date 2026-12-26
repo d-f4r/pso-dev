@@ -279,24 +279,24 @@ void update_particle_pb(
 	SwarmProperties* swarm_props
 ) {
 	// copy the particles values into its pbest
-	int idx1 = dim * p;
-	int idx2 = dim * dim * p;
+	int dp = dim * p;
+	int dd = dim * dim * p;
 
 	size_t big_size = dim * particle_size;
 
-	memcpy(&swarm->pb_v[idx1], &swarm->v[idx1], particle_size);
-	memcpy(&swarm->pb_x[idx1], &swarm->x[idx1], particle_size);
-	memcpy(&swarm->pb_g[idx1], &swarm->g[idx1], particle_size);
-	swarm->pb_e[p] = swarm->e[p];
-	swarm->pb_g_norm_sq[p] = swarm->g_norm_sq[p];
-	swarm->pb_f[p] = swarm->f[p];
+	memcpy(S(pb_v[dp]), S(v[dp]), particle_size);
+	memcpy(S(pb_x[dp]), S(x[dp]), particle_size);
+	memcpy(S(pb_g[dp]), S(g[dp]), particle_size);
+	*S(pb_e[p]) = *S(e[p]);
+	*S(pb_g_norm_sq[p]) = *S(g_norm_sq[p]);
+	*S(pb_f[p]) = *S(f[p]);
 
-	memcpy(&swarm_props->pb_H[idx2], &swarm_props->H[idx2], big_size);
-	memcpy(&swarm_props->pb_H_eigval[idx1], &swarm_props->H_eigval[idx1], particle_size);
-	memcpy(&swarm_props->pb_H_eigvec[idx2], &swarm_props->H_eigvec[idx2], big_size);
-	memcpy(&swarm_props->pb_IT_eigval[3 * p], &swarm_props->IT_eigval[3 * p], 3 * sizeof(double));
-	memcpy(&swarm_props->pb_IT_eigvec[9 * p], &swarm_props->IT_eigvec[9 * p], 9 * sizeof(double));
-	swarm_props->pb_intn[p] = swarm_props->intn[p];
+	memcpy(P(pb_H[dd]), P(H[dd]), big_size);
+	memcpy(P(pb_H_eigval[dp]), P(H_eigval[dp]), particle_size);
+	memcpy(P(pb_H_eigvec[dd]), P(H_eigvec[dd]), big_size);
+	memcpy(P(pb_IT_eigval[3 * p]), P(IT_eigval[3 * p]), 3 * sizeof(double));
+	memcpy(P(pb_IT_eigvec[9 * p]), P(IT_eigvec[9 * p]), 9 * sizeof(double));
+	*P(pb_intn[p]) = *P(intn[p]);
 }
 
 void restore_particle(
@@ -307,22 +307,22 @@ void restore_particle(
 	SwarmProperties* swarm_props
 ) {
 	// copy the particles values into its pbest
-	int idx1 = dim * p;
-	int idx2 = dim * dim * p;
+	int dp = dim * p;
+	int dd = dim * dim * p;
 
 	size_t big_size = dim * particle_size;
 
-	memcpy(&swarm->v[idx1], &swarm->tm_v[idx1], particle_size);
-	memcpy(&swarm->x[idx1], &swarm->tm_x[idx1], particle_size);
-	memcpy(&swarm->g[idx1], &swarm->tm_g[idx1], particle_size);
-	swarm->e[p] = swarm->e[p];
-	swarm->g_norm_sq[p] = swarm->tm_g_norm_sq[p];
-	swarm->f[p] = swarm->tm_f[p];
+	memcpy(S(v[dp]), S(tm_v[dp]), particle_size);
+	memcpy(S(x[dp]), S(tm_x[dp]), particle_size);
+	memcpy(S(g[dp]), S(tm_g[dp]), particle_size);
+	*S(e[p]) = *S(tm_e[p]);
+	*S(g_norm_sq[p]) = *S(tm_g_norm_sq[p]);
+	*S(f[p]) = *S(tm_f[p]);
 
-	memcpy(&swarm_props->H[idx2], &swarm_props->tm_H[idx2], big_size);
-	memcpy(&swarm_props->H_eigval[idx1], &swarm_props->tm_H_eigval[idx1], particle_size);
-	memcpy(&swarm_props->H_eigvec[idx2], &swarm_props->tm_H_eigvec[idx2], big_size);
-	memcpy(&swarm_props->IT_eigval[3 * p], &swarm_props->tm_IT_eigval[3 * p], 3 * sizeof(double));
-	memcpy(&swarm_props->IT_eigvec[9 * p], &swarm_props->tm_IT_eigvec[9 * p], 9 * sizeof(double));
-	swarm_props->intn[p] = swarm_props->tm_intn[p];
+	memcpy(P(H[dd]), P(tm_H[dd]), big_size);
+	memcpy(P(H_eigval[dp]), P(tm_H_eigval[dp]), particle_size);
+	memcpy(P(H_eigvec[dd]), P(tm_H_eigvec[dd]), big_size);
+	memcpy(P(IT_eigval[3 * p]), P(tm_IT_eigval[3 * p]), 3 * sizeof(double));
+	memcpy(P(IT_eigvec[9 * p]), P(tm_IT_eigvec[9 * p]), 9 * sizeof(double));
+	*P(intn[p]) = *P(tm_intn[p]);
 }

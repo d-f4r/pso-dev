@@ -22,12 +22,20 @@ int main(void) {
 	mkl_set_threading_layer(MKL_THREADING_SEQUENTIAL);
 	omp_set_num_threads(16);
 
-	// int guessn = 4;
-	// char* guess_files[4] = {
-	// 	"./M1_LJ7.xyz",
-	// 	"./M2_LJ7.xyz",
-	// 	"./M3_LJ7.xyz",
-	// 	"./M4_LJ7.xyz"
+	// int guessn = 12;
+	// char* guess_files[12] = {
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points01.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points02.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points03.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points04.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points05.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points06.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points07.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points08.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points09.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points10.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points11.xyz",
+	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points12.xyz",
 	// };
 
 	int guessn = 1;
@@ -43,10 +51,12 @@ int main(void) {
 		.swarm_size = 40,
 		.eliten = params.swarm_size / 2,
 		.max_iter = 1500,
-		.seed = 1,
+		.seed = 1ULL,
 		.x_pert_scalar = 0.50,
 		.v_pert_scalar = 0.20,
-		.g_conv_thresh = 1E-3
+		.g_conv_thresh = 1E-3,
+		.keep_guess = 0,
+		.dimensionless = 0
 	};
 
 	int investigate = 0;

@@ -6,22 +6,28 @@
 #include "core_funcs.h"
 #include "mkl-math.h"
 
-
 void elem_param_match(char* elem, double* weight, double* sigma, double* epsilon) {
 	if (strcmp(elem, "Ar") == 0) {
 		*epsilon = 0.997;
 		*sigma = 3.4;
 		*weight = 39.95;
-		// *epsilon = 1;
-		// *sigma = 1;
-		// *weight = 1;
 	} else {
 		fprintf(stderr, "%s is an unsupported element, exiting now\n", elem);
 		exit(1);
 	}
 }
 
-Constants* precalc_const(int atomn, char* elements_arr, int elem_buffer_size) {
+void dimensionless_elem_param(char* elem, double* weight, double* sigma, double* epsilon) {
+	*epsilon = 1;
+	*sigma = 1;
+	*weight = 1;
+}
+
+Constants* precalc_const(int atomn, char* elements_arr, int elem_buffer_size, int dimensionless) {
+
+	void (*lookup_const)(char*, double*, double*, double*) = 
+		(dimensionless) ? &dimensionless_elem_param : &elem_param_match;
+
 	double weight1, weight2;
 	double epsilon, epsilon1, epsilon2; // kj/mol
 	double sigma, sigma1, sigma2; // angstrom
@@ -41,13 +47,13 @@ Constants* precalc_const(int atomn, char* elements_arr, int elem_buffer_size) {
 
 	for (int i = 0; i < atomn; i++) {
 		char* elem_i = &elements_arr[elem_buffer_size * i];
-		elem_param_match(elem_i, &weight1, &sigma1, &epsilon1);
+		lookup_const(elem_i, &weight1, &sigma1, &epsilon1);
 		weights_vec[i] = weight1;
 		sqrt_weights_vec[i] = sqrt(weight1);
 
 		for (int j = i; j < atomn; j++) {
 			char* elem_j = &elements_arr[elem_buffer_size * j];
-			elem_param_match(elem_j, &weight2, &sigma2, &epsilon2);
+			lookup_const(elem_j, &weight2, &sigma2, &epsilon2);
 			sigma = (sigma1 + sigma2) / 2;
 			epsilon = sqrt(epsilon1 * epsilon2);
 			

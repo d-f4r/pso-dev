@@ -16,7 +16,7 @@ void test_function(Mol* geom) {
 	double it_eigval[3];
 	double it_eigvec[9];
 
-	Constants* const_arr = precalc_const(atomn, geom->types, ATOM_TYPE_BUFFER);
+	Constants* const_arr = precalc_const(atomn, geom->types, ATOM_TYPE_BUFFER, 0);
 
 
 	double mol_weight = 0;

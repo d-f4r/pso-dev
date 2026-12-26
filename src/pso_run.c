@@ -25,89 +25,70 @@ int sort_elites(const void* a, const void* b) {
 	return 0;
 }
 
-int cost_function(
-	// in
-	const int dim,
+int TS_cost_func(
+	const int p,
+	const int dim, 
 	const int atomn,
 	const Constants* restrict const_arr,
 	const double* restrict trans_vec,
-	const double* restrict x_p,
-
-	// out
-	double* restrict IT_eigval_p,
-	double* restrict IT_eigvec_p,
-	double* restrict rot_vec_t,
-	double* restrict e_p,
-	double* restrict g_p,
-	double* restrict g_norm_sq_p,
-	double* restrict H_p,
-	double* restrict H_eigval_p,
-	double* restrict H_eigvec_p,
-	int* intn,
-
-	// scratch
-	double* restrict g_mwc_t,
-	double* restrict f_t,
-	double* restrict H_mwc_t,
-	double* restrict v_t,
-	double* restrict D_t,
-	double* restrict H_DT_int_t,
-	double* restrict H_int_t,
-	double* restrict k_mode_m_t,
-	double* restrict i_mode_m_t,
-	double* restrict prfo_step_int_t,
-	double* restrict prfo_step_t
-
+	Swarm* swarm,
+	SwarmProperties* swarm_props,
+	Scratch* thread_scratch
 ) {
+	int dp = dim * p;
+	int dd = dim * dim * p;
+	int p3 = 3 * p;
+	int p9 = 9 * p;
+
 	// calc energy, gradient, hessian and check for step validity
-	int invalid_step = lennard_jones(CALC_HESS, x_p, atomn, const_arr, e_p, g_p, H_p);
+	int invalid_step = lennard_jones(CALC_HESS, S(x[dp]), atomn, const_arr, S(e[p]), S(g[dp]), P(H[dd]));
 	if (invalid_step)
 		return 1;
 
 	// calc the squared gradient norm
-	*g_norm_sq_p = sq_norm(dim, g_p);
+	*S(g_norm_sq[p]) = sq_norm(dim, S(g[dp]));
 
 	// ---[ project external modes out ]----------------------------
 	//
-	it_diag(x_p, atomn, const_arr->weights_vec, IT_eigval_p, IT_eigvec_p);
+	it_diag(S(x[dp]), atomn, const_arr->weights_vec, P(IT_eigval[p3]), P(IT_eigvec[p9]));
 
-	*intn = int_transformation_gen(
+	int intn = int_transformation_gen(
 		dim, atomn, const_arr,
-		trans_vec, rot_vec_t,
-		IT_eigvec_p,
-		x_p,
-		H_p, H_mwc_t,
-		v_t,
-		D_t
+		trans_vec, R(rot_vec),
+		P(IT_eigvec[p9]),
+		S(x[dp]),
+		P(H[dd]), R(H_mwc),
+		R(v),
+		R(D)
 	);
-	double* D_int_t = &D_t[dim * (dim - *intn)];
+	*(P(intn[p])) = intn;
+	double* D_int_t = &R(D[dim * (dim - intn)]);
 
-	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, dim, *intn, dim, 1, H_mwc_t, dim, D_int_t, dim, 0, H_DT_int_t, *intn);
-	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, *intn, *intn, dim, 1, D_int_t, dim, H_DT_int_t, *intn, 0, H_int_t, *intn);
+	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, dim, intn, dim, 1, R(H_mwc), dim, D_int_t, dim, 0, R(H_DT_int), intn);
+	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, intn, intn, dim, 1, D_int_t, dim, R(H_DT_int), intn, 0, R(H_int), intn);
 	//
 	// -------------------------------------------------------------
 
 	// calc hessian eigvals & eigvecs
-	memcpy(H_eigvec_p, H_int_t, *intn * *intn * sizeof(double));
-	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', *intn, H_eigvec_p, *intn, H_eigval_p);
+	memcpy(P(H_eigvec[dd]), R(H_int), intn * intn * sizeof(double));
+	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', intn, P(H_eigvec[dd]), intn, P(H_eigval[dp]));
 
 	// ---[ PRFO step ]---------------------------------------------
 	//
 	// calc the prfo step in internal mode dimensions
 	PRFO_step(
-		dim, *intn, 1, const_arr,
-		g_p, H_eigval_p, H_eigvec_p,
+		dim, intn, 1, const_arr,
+		S(g[dp]), P(H_eigval[dp]), P(H_eigvec[dd]),
 		D_int_t,
-		g_mwc_t, f_t,
-		k_mode_m_t, i_mode_m_t,
-		prfo_step_int_t
+		R(g_mwc), R(f),
+		R(k_mode_m), R(i_mode_m),
+		R(prfo_step_int)
 	);
 
 	// convert the step back to dim dimensions
-	cblas_dgemv(CblasRowMajor, CblasTrans, *intn, dim, 1, D_int_t, dim, prfo_step_int_t, 1, 0, prfo_step_t, 1);
+	cblas_dgemv(CblasRowMajor, CblasTrans, intn, dim, 1, D_int_t, dim, R(prfo_step_int), 1, 0, R(prfo_step), 1);
 	//
 	// -------------------------------------------------------------
-
 
 	return 0;
 }
@@ -147,7 +128,7 @@ void pso_run(PSO_Parameters params) {
 	const int guessn = guess_geoms->guessn;
 
 	// pre calc constants
-	Constants* const_arr = precalc_const(atomn, guess_geoms->types, ATOM_TYPE_BUFFER);
+	Constants* const_arr = precalc_const(atomn, guess_geoms->types, ATOM_TYPE_BUFFER, params.dimensionless);
 	double mean_sigma = 0, mean_epsilon = 0, mean_mass = 0;
 	for (int i = 0; i < atomn; i++) {
 		mean_mass += const_arr->weights_vec[i];
@@ -170,7 +151,7 @@ void pso_run(PSO_Parameters params) {
 	const int explor_iter_max = 1000;
 	const int explor_iter = (max_iter < explor_iter_max) ? max_iter : explor_iter_max;
 
-	const double similarity_thresh = 1E-4 * mean_mass * mean_sigma * mean_sigma;
+	const double similarity_thresh = 1E-6 * mean_mass * mean_sigma * mean_sigma;
 
 	// -------------------------------------------------------------
 
@@ -213,7 +194,6 @@ void pso_run(PSO_Parameters params) {
 		uint64_t seed_p = pcg32_random();
 		pcg32_srandom_r(&swarm_rng_ptrs[p], seed_p, 327ULL);
 	}
-	// -------------------------------------------------------------
 	
 	// -------------------------------------------------------------
 
@@ -240,50 +220,60 @@ void pso_run(PSO_Parameters params) {
 	#pragma omp parallel for schedule(guided, 2)
 	for (int p = 0; p < swarm_size; p++) {
 
+		int dp = dim * p;
+		int dd = dim * dim * p;
+		int p3 = 3 * p;
+		int p9 = 9 * p;
+
+		// handle which geom the guess starts from and whether to perturb it or not
 		int guess_idx_p = p * guessn / swarm_size;
+		int dont_perturb;
+		if (!params.keep_guess)
+			dont_perturb = (p == (guess_idx_p * swarm_size + guessn - 1) / guessn) ? 1 : 0;
+		else
+			dont_perturb = 1;
 
 		int thread_number = omp_get_thread_num();
 		Scratch* thread_scratch = &scratch[thread_number];
 		IntScratch* thread_iscratch = &iscratch[thread_number];
 
-		// init all swarm variables
-		#include "./var_init.inc"
+		// set the initial positions based on the particles corresponding guess geom
+		// and randomize its velocity
+		for (int d = 0; d < dim; d++) {
+			S(x[dp])[d] = guess_geoms->coords[dim * guess_idx_p + d];
+			double r_v = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
+			S(v[dp])[d] = r_v * 2 * max_v_perturbation - max_v_perturbation;
+		}
+
+		// apply or not a random position perturbation
+		if (dont_perturb)
+			goto center;
 
 	re_init:
 		for (int d = 0; d < dim; d++) {
 			double r_x = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
-			x_p[d] = guess_geoms->coords[dim * guess_idx_p + d] + r_x * 2 * max_x_perturbation - max_x_perturbation;
-			double r_v = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
-			v_p[d] = r_v * 2 * max_v_perturbation - max_v_perturbation;
+			S(x[dp])[d] = guess_geoms->coords[dim * guess_idx_p + d] + r_x * 2 * max_x_perturbation - max_x_perturbation;
 		}
 
 		// center to com
-		calc_com(x_p, atomn, const_arr->weights_vec, mol_weight, com_t);
-		shift_to(x_p, com_t, dim);
-		shift_to(v_p, com_t, dim);
+	center:
+		calc_com(S(x[dp]), atomn, const_arr->weights_vec, mol_weight, R(com));
+		shift_to(S(x[dp]), R(com), dim);
+		shift_to(S(v[dp]), R(com), dim);
 
 		// big calcs for the cost function go here.
 		// if the initialization results in an atom colission then the particle is re-initialized
-		int invalid_step = cost_function(
-			dim, atomn, const_arr,
-			trans_vec[0], x_p,
-			IT_eigval_p, IT_eigvec_p,
-			rot_vec_t,
-			e_p, g_p, g_norm_sq_p,
-			H_p, H_eigval_p, H_eigvec_p,
-			(int*) intn_p,
-			g_mwc_t, f_t, H_mwc_t,
-			v_t, D_t,
-			H_DT_int_t,
-			H_int_t,
-			k_mode_m_t, i_mode_m_t,
-			prfo_step_int_t, prfo_step_t
+		int invalid_step = TS_cost_func(
+			p, dim, atomn,
+			const_arr, trans_vec[0],
+			swarm, swarm_props,
+			thread_scratch
 		);
 		if (invalid_step)
 			goto re_init;
 
 		// score particle
-		*f_p = score_f(dim, *e_p, v_p, prfo_step_t);
+		*S(f[p]) = score_f(dim, *S(e[p]), S(v[dp]), R(prfo_step));
 	}
 	// update bests
 	memcpy((char*) (swarm->pb_v), (char*) (swarm->v), swarm_mem_size);
@@ -338,86 +328,99 @@ void pso_run(PSO_Parameters params) {
 		#pragma omp parallel for schedule(guided, 2)
 		for (int p = 0; p < swarm_size; p++) {
 
+			int dp = dim * p;
+			int dd = dim * dim * p;
+			int p3 = 3 * p;
+			int p9 = 9 * p;
+
 			int thread_number = omp_get_thread_num();
 			Scratch* thread_scratch = &scratch[thread_number];
 			IntScratch* thread_iscratch = &iscratch[thread_number];
 
-			#include "./var_init.inc"
-
 			// ---[ ring-n topology ]-------------------------------------------
 			int ringn = 1;
 			int lb_idx = p;
-			double lb_f_p = swarm->tm_pb_f[p];
+			double lb_f_p = *S(tm_pb_f[p]);
 			for (int n = - ringn; n < ringn + 1; n++) {
 				int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
 				if (idx == p) continue;
 
-				if (!is_elite[idx] && swarm->tm_pb_f[idx] < lb_f_p) {
-					lb_f_p = swarm->tm_pb_f[idx];
+				if (!is_elite[idx] && *S(tm_pb_f[idx]) < lb_f_p) {
+					lb_f_p = *S(tm_pb_f[idx]);
 					lb_idx = idx;
 				}
 			}
-			double* lb_x_p = &swarm->tm_pb_x[lb_idx * dim];
-			double c2_p = (is_elite[p]) ? 0 : c2;
 			// -------------------------------------------------------------
+
+			// // ---[ d-ring-n topology ]-------------------------------------
+			// int dringn = 1;
+			// int lb_idx = p;
+			// double lb_f_p = swarm->tminus_pb_f[p];
+			// for (int n = 1; n < dringn + 1; n++) {
+			// 	int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
+			//
+			// 	if (!is_elite[idx] && swarm->tminus_pb_f[idx] < lb_f_p) {
+			// 		lb_f_p = swarm->tminus_pb_f[idx];
+			// 		lb_idx = idx;
+			// 	}
+			// }
+			// // -------------------------------------------------------------
+			double* lb_x_p = S(tm_pb_x[lb_idx * dim]);
+			// this cuts off the social term for elites.
+			// idk if its needed since for elites the social term is equal to the
+			// personal attractor so its just double dipping. the same can be said for
+			// other non-elite local bests. results are better with the term cut off tho
+			double c2_p = (is_elite[p]) ? 0 : c2;
 
 			// calc velocity update
 			for (int d = 0; d < dim; d++) {
 				double r1 = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
 				double r2 = ldexp(pcg32_random_r(&swarm_rng_ptrs[p]), -32);
 
-				v_p[d] *= w;
-				v_p[d] += c1 * r1 * (tminus_pb_x_p[d] - x_p[d]);
-				v_p[d] += c2_p * r2 * (lb_x_p[d] - x_p[d]);
+				S(v[dp])[d] *= w;
+				S(v[dp])[d] += c1 * r1 * (S(tm_pb_x[dp])[d] - S(x[dp])[d]);
+				S(v[dp])[d] += c2_p * r2 * (lb_x_p[d] - S(x[dp])[d]);
 
-				v_p[d] = (v_p[d] > v_max) ? v_max : v_p[d];
-				v_p[d] = (v_p[d] < - v_max) ? - v_max : v_p[d];
+				S(v[dp])[d] = (S(v[dp])[d] > v_max) ? v_max : S(v[dp])[d];
+				S(v[dp])[d] = (S(v[dp])[d] < - v_max) ? - v_max : S(v[dp])[d];
 
 				// update positions
-				x_p[d] += v_p[d];
+				S(x[dp])[d] += S(v[dp])[d];
 			}
 
 			// center to com
 			// center:
-			calc_com(x_p, atomn, const_arr->weights_vec, mol_weight, com_t);
-			shift_to(x_p, com_t, dim);
-			shift_to(v_p, com_t, dim);
+			calc_com(S(x[dp]), atomn, const_arr->weights_vec, mol_weight, R(com));
+			shift_to(S(x[dp]), R(com), dim);
+			shift_to(S(v[dp]), R(com), dim);
 
 			// big calcs for the cost function go here.
 			// if the step results in an atom colission then half the particles velocity
 			// and send it to the oposite direction
-			int invalid_step = cost_function(
-				dim, atomn, const_arr,
-				trans_vec[0], x_p,
-				IT_eigval_p, IT_eigvec_p,
-				rot_vec_t,
-				e_p, g_p, g_norm_sq_p,
-				H_p, H_eigval_p, H_eigvec_p,
-				(int*) intn_p,
-				g_mwc_t, f_t, H_mwc_t,
-				v_t, D_t,
-				H_DT_int_t,
-				H_int_t,
-				k_mode_m_t, i_mode_m_t,
-				prfo_step_int_t, prfo_step_t
+			int invalid_step = TS_cost_func(
+				p, dim, atomn,
+				const_arr, trans_vec[0],
+				swarm, swarm_props,
+				thread_scratch
 			);
 			if (invalid_step) {
 				restore_particle(dim, p, particle_size, swarm, swarm_props);
 				for (int d = 0; d < dim; d++)
-					v_p[d] = - 0.5 * tminus_v_p[d];
+					S(v[dp])[d] = - 0.5 * S(tm_v[dp])[d];
 				continue;
 			}
 
-			*f_p = score_f(dim, *e_p, v_p, prfo_step_t);
-			double prev_score = *tminus_pb_f_p;
+			*S(f[p]) = score_f(dim, *S(e[p]), S(v[dp]), R(prfo_step));
 
-			if (*f_p < prev_score) {
+			if (*S(f[p]) < *S(tm_pb_f[p])) {
+				// if p is lb or elite then set its velocity (which is 0) equal to the prfo step
+				// to minimize downtime
 				if (is_elite[p] || lb_idx == p) {
 					for (int d = 0; d < dim; d++) {
-						v_p[d] = prfo_step_t[d];
+						S(v[dp])[d] = R(prfo_step)[d];
 
-						v_p[d] = (v_p[d] > v_max) ? v_max : v_p[d];
-						v_p[d] = (v_p[d] < - v_max) ? - v_max : v_p[d];
+						S(v[dp])[d] = (S(v[dp])[d] > v_max) ? v_max : S(v[dp])[d];
+						S(v[dp])[d] = (S(v[dp])[d] < - v_max) ? - v_max : S(v[dp])[d];
 					}
 				}
 				update_particle_pb(dim, p, particle_size, swarm, swarm_props);
@@ -447,21 +450,19 @@ void pso_run(PSO_Parameters params) {
 	int unique_p[swarm_size];
 	for (int k = 0; k < swarm_size; k++) {
 		int idx_k = scoreboard[k];
-		if (swarm->pb_g_norm_sq[idx_k] > g_conv_thresh) continue;
-		double* it_eigvals_k = &swarm_props->pb_IT_eigval[3 * idx_k];
+		if (*S(pb_g_norm_sq[idx_k]) > g_conv_thresh) continue;
 		for (int u = 0; u < unique_p_count; u++) {
 			int idx_u = unique_p[u];
-			double* it_eigvals_u = &swarm_props->pb_IT_eigval[3 * idx_u];
-			if (it_similarity(it_eigvals_k, it_eigvals_u, similarity_thresh))
+			if (it_similarity(P(pb_IT_eigval[3 * idx_k]), P(pb_IT_eigval[3 * idx_u]), similarity_thresh))
 				goto not_unique;
 		}
 		unique_p[unique_p_count] = idx_k;
 		unique_p_count++;
 
 		int im_freqn = 0;
-		int intn = swarm_props->pb_intn[idx_k];
+		int intn = *P(pb_intn[idx_k]);
 		for (int i = 0; i < intn; i++)
-			if (swarm_props->pb_H_eigval[dim * idx_k + i] < 0)
+			if (*P(pb_H_eigval[dim * idx_k + i]) < 0)
 				im_freqn++;
 	
 	not_unique:

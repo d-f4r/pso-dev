@@ -31,7 +31,7 @@ typedef enum {
 	CALC_HESS = 2
 } LJ_Mode;
 
-Constants* precalc_const(int atomn, char* elements_arr, int elem_buffer_size);
+Constants* precalc_const(int atomn, char* elements_arr, int elem_buffer_size, int dimensionless);
 
 int lennard_jones(
 	LJ_Mode mode,
