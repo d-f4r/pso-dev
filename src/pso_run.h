@@ -22,12 +22,12 @@ typedef struct {
 	double* g_norm_sq;
 	double* f;
 
-	double* tminus_v;
-	double* tminus_x;
-	double* tminus_g;
-	double* tminus_e;
-	double* tminus_g_norm_sq;
-	double* tminus_f;
+	double* tm_v;
+	double* tm_x;
+	double* tm_g;
+	double* tm_e;
+	double* tm_g_norm_sq;
+	double* tm_f;
 
 	double* pb_v;
 	double* pb_x;
@@ -36,12 +36,12 @@ typedef struct {
 	double* pb_g_norm_sq;
 	double* pb_f;
 
-	double* tminus_pb_v;
-	double* tminus_pb_x;
-	double* tminus_pb_g;
-	double* tminus_pb_e;
-	double* tminus_pb_g_norm_sq;
-	double* tminus_pb_f;
+	double* tm_pb_v;
+	double* tm_pb_x;
+	double* tm_pb_g;
+	double* tm_pb_e;
+	double* tm_pb_g_norm_sq;
+	double* tm_pb_f;
 } Swarm;
 
 typedef struct {
@@ -50,33 +50,33 @@ typedef struct {
 	double* 		H_eigvec;
 	double* 		IT_eigval;
 	double* 		IT_eigvec;
-	long long int* 	internal_dim;
+	long long int* 	intn;
 
-	double* 		tminus_H;
-	double* 		tminus_H_eigval;
-	double* 		tminus_H_eigvec;
-	double* 		tminus_IT_eigval;
-	double* 		tminus_IT_eigvec;
-	long long int* 	tminus_internal_dim;
+	double* 		tm_H;
+	double* 		tm_H_eigval;
+	double* 		tm_H_eigvec;
+	double* 		tm_IT_eigval;
+	double* 		tm_IT_eigvec;
+	long long int* 	tm_intn;
 
 	double* 		pb_H;
 	double* 		pb_H_eigval;
 	double* 		pb_H_eigvec;
 	double* 		pb_IT_eigval;
 	double* 		pb_IT_eigvec;
-	long long int* 	pb_internal_dim;
+	long long int* 	pb_intn;
 
-	double* 		tminus_pb_H;
-	double* 		tminus_pb_H_eigval;
-	double* 		tminus_pb_H_eigvec;
-	double* 		tminus_pb_IT_eigval;
-	double* 		tminus_pb_IT_eigvec;
-	long long int* 	tminus_pb_internal_dim;
+	double* 		tm_pb_H;
+	double* 		tm_pb_H_eigval;
+	double* 		tm_pb_H_eigvec;
+	double* 		tm_pb_IT_eigval;
+	double* 		tm_pb_IT_eigvec;
+	long long int* 	tm_pb_intn;
 } SwarmProperties;
 
 typedef struct {
 	// general
-	double* particle_com;	// dim
+	double* com;	// dim
 
 	// vibana prereq
 	double* H_mwc; 			// dim * dim

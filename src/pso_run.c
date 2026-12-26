@@ -230,7 +230,7 @@ void pso_run(PSO_Parameters params) {
 	scratch_alloc(swarm_size, dim, atomn, &scratch, &iscratch);
 
 	// center each guess geom
-	double* com = scratch->particle_com;
+	double* com = scratch->com;
 	for (int g = 0; g < guessn; g++) {
 		calc_com(&guess_geoms->coords[dim * g], atomn, const_arr->weights_vec, mol_weight, com);
 		shift_to(&guess_geoms->coords[dim * g], com, dim);
@@ -271,7 +271,7 @@ void pso_run(PSO_Parameters params) {
 			rot_vec_t,
 			e_p, g_p, g_norm_sq_p,
 			H_p, H_eigval_p, H_eigvec_p,
-			(int*) internal_dim_p,
+			(int*) intn_p,
 			g_mwc_t, f_t, H_mwc_t,
 			v_t, D_t,
 			H_DT_int_t,
@@ -329,10 +329,10 @@ void pso_run(PSO_Parameters params) {
 		// double c2 = 1.49445;
 
 		// store prev iter
-		memcpy((char*) (swarm->tminus_v), (char*) (swarm->v), swarm_mem_size);
-		memcpy((char*) (swarm->tminus_pb_v), (char*) (swarm->pb_v), swarm_mem_size);
-		memcpy((char*) (swarm_props->tminus_H), (char*) (swarm_props->H), swarm_props_mem_size);
-		memcpy((char*) (swarm_props->tminus_pb_H), (char*) (swarm_props->pb_H), swarm_props_mem_size);
+		memcpy((char*) (swarm->tm_v), (char*) (swarm->v), swarm_mem_size);
+		memcpy((char*) (swarm->tm_pb_v), (char*) (swarm->pb_v), swarm_mem_size);
+		memcpy((char*) (swarm_props->tm_H), (char*) (swarm_props->H), swarm_props_mem_size);
+		memcpy((char*) (swarm_props->tm_pb_H), (char*) (swarm_props->pb_H), swarm_props_mem_size);
 
 		// ---[ parallel run ]------------------------------------------
 		#pragma omp parallel for schedule(guided, 2)
@@ -347,17 +347,17 @@ void pso_run(PSO_Parameters params) {
 			// ---[ ring-n topology ]-------------------------------------------
 			int ringn = 1;
 			int lb_idx = p;
-			double lb_f_p = swarm->tminus_pb_f[p];
+			double lb_f_p = swarm->tm_pb_f[p];
 			for (int n = - ringn; n < ringn + 1; n++) {
 				int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
 				if (idx == p) continue;
 
-				if (!is_elite[idx] && swarm->tminus_pb_f[idx] < lb_f_p) {
-					lb_f_p = swarm->tminus_pb_f[idx];
+				if (!is_elite[idx] && swarm->tm_pb_f[idx] < lb_f_p) {
+					lb_f_p = swarm->tm_pb_f[idx];
 					lb_idx = idx;
 				}
 			}
-			double* lb_x_p = &swarm->tminus_pb_x[lb_idx * dim];
+			double* lb_x_p = &swarm->tm_pb_x[lb_idx * dim];
 			double c2_p = (is_elite[p]) ? 0 : c2;
 			// -------------------------------------------------------------
 
@@ -393,7 +393,7 @@ void pso_run(PSO_Parameters params) {
 				rot_vec_t,
 				e_p, g_p, g_norm_sq_p,
 				H_p, H_eigval_p, H_eigvec_p,
-				(int*) internal_dim_p,
+				(int*) intn_p,
 				g_mwc_t, f_t, H_mwc_t,
 				v_t, D_t,
 				H_DT_int_t,
@@ -459,7 +459,7 @@ void pso_run(PSO_Parameters params) {
 		unique_p_count++;
 
 		int im_freqn = 0;
-		int intn = swarm_props->pb_internal_dim[idx_k];
+		int intn = swarm_props->pb_intn[idx_k];
 		for (int i = 0; i < intn; i++)
 			if (swarm_props->pb_H_eigval[dim * idx_k + i] < 0)
 				im_freqn++;
@@ -486,7 +486,7 @@ void pso_run(PSO_Parameters params) {
 	for (int k = 0; k < swarm_size; k++) {
 		int idx_p = scoreboard[k];
 		int im_freqn = 0;
-		int intn = swarm_props->pb_internal_dim[idx_p];
+		int intn = swarm_props->pb_intn[idx_p];
 		for (int i = 0; i < intn; i++)
 			if (swarm_props->pb_H_eigval[dim * idx_p + i] < 0)
 				im_freqn++;
@@ -512,7 +512,7 @@ void pso_run(PSO_Parameters params) {
 
 		// count ifreqs
 		int im_freqn = 0;
-		int intn = swarm_props->pb_internal_dim[idx_k];
+		int intn = swarm_props->pb_intn[idx_k];
 		for (int i = 0; i < intn; i++)
 			if (swarm_props->pb_H_eigval[dim * idx_k + i] < 0)
 				im_freqn++;

@@ -113,12 +113,12 @@ void swarm_alloc(
 	// -------------------------------------------------------------
 
 	// ---[ alloc prev iter swarm ]---------------------------------
-	swarm->tminus_v						= mem; mem += swarm_size * dim;
-	swarm->tminus_x						= mem; mem += swarm_size * dim;
-	swarm->tminus_g						= mem; mem += swarm_size * dim;
-	swarm->tminus_e						= mem; mem += swarm_size;
-	swarm->tminus_g_norm_sq				= mem; mem += swarm_size;
-	swarm->tminus_f						= mem; mem += swarm_size;
+	swarm->tm_v						= mem; mem += swarm_size * dim;
+	swarm->tm_x						= mem; mem += swarm_size * dim;
+	swarm->tm_g						= mem; mem += swarm_size * dim;
+	swarm->tm_e						= mem; mem += swarm_size;
+	swarm->tm_g_norm_sq				= mem; mem += swarm_size;
+	swarm->tm_f						= mem; mem += swarm_size;
 	// -------------------------------------------------------------
 
 	// ---[ alloc pb swarm ]----------------------------------------
@@ -131,12 +131,12 @@ void swarm_alloc(
 	// -------------------------------------------------------------
 
 	// ---[ alloc prev iter pb swarm ]------------------------------
-	swarm->tminus_pb_v						= mem; mem += swarm_size * dim;
-	swarm->tminus_pb_x						= mem; mem += swarm_size * dim;
-	swarm->tminus_pb_g						= mem; mem += swarm_size * dim;
-	swarm->tminus_pb_e						= mem; mem += swarm_size;
-	swarm->tminus_pb_g_norm_sq				= mem; mem += swarm_size;
-	swarm->tminus_pb_f						= mem; mem += swarm_size;
+	swarm->tm_pb_v						= mem; mem += swarm_size * dim;
+	swarm->tm_pb_x						= mem; mem += swarm_size * dim;
+	swarm->tm_pb_g						= mem; mem += swarm_size * dim;
+	swarm->tm_pb_e						= mem; mem += swarm_size;
+	swarm->tm_pb_g_norm_sq				= mem; mem += swarm_size;
+	swarm->tm_pb_f						= mem; mem += swarm_size;
 	// -------------------------------------------------------------
 
 	*swarm_out = swarm;
@@ -155,20 +155,20 @@ void swarm_alloc(
 	swarm_props->IT_eigval				= mem; mem += swarm_size * 3;
 	swarm_props->IT_eigvec				= mem; mem += swarm_size * 9;
 	long long int* imem = (long long int*) mem;
-	swarm_props->internal_dim 			= imem; imem += swarm_size;
+	swarm_props->intn 					= imem; imem += swarm_size;
 
 	*swarm_props_out = swarm_props;
 	// -------------------------------------------------------------
 
 	// ---[ alloc prev iter swarm properties ]----------------------
 	mem = (double*) imem;
-	swarm_props->tminus_H					= mem; mem += swarm_size * dim * dim;
-	swarm_props->tminus_H_eigval			= mem; mem += swarm_size * dim;
-	swarm_props->tminus_H_eigvec			= mem; mem += swarm_size * dim * dim;
-	swarm_props->tminus_IT_eigval			= mem; mem += swarm_size * 3;
-	swarm_props->tminus_IT_eigvec			= mem; mem += swarm_size * 9;
+	swarm_props->tm_H					= mem; mem += swarm_size * dim * dim;
+	swarm_props->tm_H_eigval			= mem; mem += swarm_size * dim;
+	swarm_props->tm_H_eigvec			= mem; mem += swarm_size * dim * dim;
+	swarm_props->tm_IT_eigval			= mem; mem += swarm_size * 3;
+	swarm_props->tm_IT_eigvec			= mem; mem += swarm_size * 9;
 	imem = (long long int*) mem;
-	swarm_props->tminus_internal_dim 		= imem; imem += swarm_size;
+	swarm_props->tm_intn 				= imem; imem += swarm_size;
 	// -------------------------------------------------------------
 
 	// ---[ alloc pb swarm properties ]-----------------------------
@@ -179,18 +179,18 @@ void swarm_alloc(
 	swarm_props->pb_IT_eigval			= mem; mem += swarm_size * 3;
 	swarm_props->pb_IT_eigvec			= mem; mem += swarm_size * 9;
 	imem = (long long int*) mem;
-	swarm_props->pb_internal_dim 		= imem; imem += swarm_size;
+	swarm_props->pb_intn 		 		= imem; imem += swarm_size;
 	// -------------------------------------------------------------
 
 	// ---[ alloc prev iter pb swarm properties ]-------------------
 	mem = (double*) imem;
-	swarm_props->tminus_pb_H					= mem; mem += swarm_size * dim * dim;
-	swarm_props->tminus_pb_H_eigval				= mem; mem += swarm_size * dim;
-	swarm_props->tminus_pb_H_eigvec				= mem; mem += swarm_size * dim * dim;
-	swarm_props->tminus_pb_IT_eigval			= mem; mem += swarm_size * 3;
-	swarm_props->tminus_pb_IT_eigvec			= mem; mem += swarm_size * 9;
+	swarm_props->tm_pb_H					= mem; mem += swarm_size * dim * dim;
+	swarm_props->tm_pb_H_eigval				= mem; mem += swarm_size * dim;
+	swarm_props->tm_pb_H_eigvec				= mem; mem += swarm_size * dim * dim;
+	swarm_props->tm_pb_IT_eigval			= mem; mem += swarm_size * 3;
+	swarm_props->tm_pb_IT_eigvec			= mem; mem += swarm_size * 9;
 	imem = (long long int*) mem;
-	swarm_props->tminus_pb_internal_dim 		= imem; imem += swarm_size;
+	swarm_props->tm_pb_intn 		 		= imem; imem += swarm_size;
 	// -------------------------------------------------------------
 
 	*swarm_props_out = swarm_props;
@@ -235,7 +235,7 @@ void scratch_alloc(int swarm_size, int dim, int atomn, Scratch** scratch_out, In
 	double* mem = (double*) (scratch + max_threads);
 	for (int t = 0; t < max_threads; t++) {
 		Scratch* thread_scratch = &scratch[t];
-		thread_scratch->particle_com = mem; 	mem += dim;
+		thread_scratch->com = mem; 	mem += dim;
 
 		thread_scratch->H_mwc = mem; 			mem += dim * dim;
 		thread_scratch->D = mem; 				mem += dim * dim;
@@ -296,7 +296,7 @@ void update_particle_pb(
 	memcpy(&swarm_props->pb_H_eigvec[idx2], &swarm_props->H_eigvec[idx2], big_size);
 	memcpy(&swarm_props->pb_IT_eigval[3 * p], &swarm_props->IT_eigval[3 * p], 3 * sizeof(double));
 	memcpy(&swarm_props->pb_IT_eigvec[9 * p], &swarm_props->IT_eigvec[9 * p], 9 * sizeof(double));
-	swarm_props->pb_internal_dim[p] = swarm_props->internal_dim[p];
+	swarm_props->pb_intn[p] = swarm_props->intn[p];
 }
 
 void restore_particle(
@@ -312,17 +312,17 @@ void restore_particle(
 
 	size_t big_size = dim * particle_size;
 
-	memcpy(&swarm->v[idx1], &swarm->tminus_v[idx1], particle_size);
-	memcpy(&swarm->x[idx1], &swarm->tminus_x[idx1], particle_size);
-	memcpy(&swarm->g[idx1], &swarm->tminus_g[idx1], particle_size);
+	memcpy(&swarm->v[idx1], &swarm->tm_v[idx1], particle_size);
+	memcpy(&swarm->x[idx1], &swarm->tm_x[idx1], particle_size);
+	memcpy(&swarm->g[idx1], &swarm->tm_g[idx1], particle_size);
 	swarm->e[p] = swarm->e[p];
-	swarm->g_norm_sq[p] = swarm->tminus_g_norm_sq[p];
-	swarm->f[p] = swarm->tminus_f[p];
+	swarm->g_norm_sq[p] = swarm->tm_g_norm_sq[p];
+	swarm->f[p] = swarm->tm_f[p];
 
-	memcpy(&swarm_props->H[idx2], &swarm_props->tminus_H[idx2], big_size);
-	memcpy(&swarm_props->H_eigval[idx1], &swarm_props->tminus_H_eigval[idx1], particle_size);
-	memcpy(&swarm_props->H_eigvec[idx2], &swarm_props->tminus_H_eigvec[idx2], big_size);
-	memcpy(&swarm_props->IT_eigval[3 * p], &swarm_props->tminus_IT_eigval[3 * p], 3 * sizeof(double));
-	memcpy(&swarm_props->IT_eigvec[9 * p], &swarm_props->tminus_IT_eigvec[9 * p], 9 * sizeof(double));
-	swarm_props->pb_internal_dim[p] = swarm_props->tminus_internal_dim[p];
+	memcpy(&swarm_props->H[idx2], &swarm_props->tm_H[idx2], big_size);
+	memcpy(&swarm_props->H_eigval[idx1], &swarm_props->tm_H_eigval[idx1], particle_size);
+	memcpy(&swarm_props->H_eigvec[idx2], &swarm_props->tm_H_eigvec[idx2], big_size);
+	memcpy(&swarm_props->IT_eigval[3 * p], &swarm_props->tm_IT_eigval[3 * p], 3 * sizeof(double));
+	memcpy(&swarm_props->IT_eigvec[9 * p], &swarm_props->tm_IT_eigvec[9 * p], 9 * sizeof(double));
+	swarm_props->intn[p] = swarm_props->tm_intn[p];
 }
