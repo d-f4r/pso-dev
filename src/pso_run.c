@@ -93,6 +93,37 @@ int TS_cost_func(
 	return 0;
 }
 
+int ring_top_lb(int p, int swarm_size, int ringn, int* is_elite, Swarm* swarm) {
+	int lb_idx = p;
+	double lb_f_p = *S(tm_pb_f[p]);
+	for (int n = - ringn; n < ringn + 1; n++) {
+		int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
+		if (idx == p) continue;
+
+		if (!is_elite[idx] && *S(tm_pb_f[idx]) < lb_f_p) {
+			lb_f_p = *S(tm_pb_f[idx]);
+			lb_idx = idx;
+		}
+	}
+
+	return lb_idx;
+}
+
+int dring_top_lb(int p, int swarm_size, int dringn, int* is_elite, Swarm* swarm) {
+	int lb_idx = p;
+	double lb_f_p = *S(tm_pb_f[p]);
+	for (int n = 1; n < dringn + 1; n++) {
+		int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
+
+		if (!is_elite[idx] && *S(tm_pb_f[idx]) < lb_f_p) {
+			lb_f_p = *S(tm_pb_f[idx]);
+			lb_idx = idx;
+		}
+	}
+
+	return lb_idx;
+}
+
 double score_f(
 	const int dim,
 	const double e,
@@ -193,6 +224,21 @@ void pso_run(PSO_Parameters params) {
 	for (int p = 0; p < swarm_size; p++) {
 		uint64_t seed_p = pcg32_random();
 		pcg32_srandom_r(&swarm_rng_ptrs[p], seed_p, 327ULL);
+	}
+	// -------------------------------------------------------------
+
+	// set the swarms graph topology function
+	int (*find_lb)(int, int, int, int*, Swarm*);
+	switch (params.graph_top) {
+	case DRING:
+		find_lb = &dring_top_lb;
+		break;
+	case RING:
+		find_lb = &ring_top_lb;
+		break;
+	default:
+		fprintf(stderr, "Invalid graph topology, exiting.");
+		exit(1);
 	}
 	
 	// -------------------------------------------------------------
@@ -337,35 +383,10 @@ void pso_run(PSO_Parameters params) {
 			Scratch* thread_scratch = &scratch[thread_number];
 			IntScratch* thread_iscratch = &iscratch[thread_number];
 
-			// ---[ ring-n topology ]-------------------------------------------
-			int ringn = 1;
-			int lb_idx = p;
-			double lb_f_p = *S(tm_pb_f[p]);
-			for (int n = - ringn; n < ringn + 1; n++) {
-				int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
-				if (idx == p) continue;
-
-				if (!is_elite[idx] && *S(tm_pb_f[idx]) < lb_f_p) {
-					lb_f_p = *S(tm_pb_f[idx]);
-					lb_idx = idx;
-				}
-			}
-			// -------------------------------------------------------------
-
-			// // ---[ d-ring-n topology ]-------------------------------------
-			// int dringn = 1;
-			// int lb_idx = p;
-			// double lb_f_p = swarm->tminus_pb_f[p];
-			// for (int n = 1; n < dringn + 1; n++) {
-			// 	int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
-			//
-			// 	if (!is_elite[idx] && swarm->tminus_pb_f[idx] < lb_f_p) {
-			// 		lb_f_p = swarm->tminus_pb_f[idx];
-			// 		lb_idx = idx;
-			// 	}
-			// }
-			// // -------------------------------------------------------------
+			// find the local best based on the specified graph topology
+			int lb_idx = find_lb(p, swarm_size, params.neigh_count, is_elite, swarm);
 			double* lb_x_p = S(tm_pb_x[lb_idx * dim]);
+
 			// this cuts off the social term for elites.
 			// idk if its needed since for elites the social term is equal to the
 			// personal attractor so its just double dipping. the same can be said for
@@ -389,7 +410,6 @@ void pso_run(PSO_Parameters params) {
 			}
 
 			// center to com
-			// center:
 			calc_com(S(x[dp]), atomn, const_arr->weights_vec, mol_weight, R(com));
 			shift_to(S(x[dp]), R(com), dim);
 			shift_to(S(v[dp]), R(com), dim);

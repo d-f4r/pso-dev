@@ -56,7 +56,9 @@ int main(void) {
 		.v_pert_scalar = 0.20,
 		.g_conv_thresh = 1E-3,
 		.keep_guess = 0,
-		.dimensionless = 0
+		.dimensionless = 0,
+		.graph_top = RING,
+		.neigh_count = 1
 	};
 
 	int investigate = 0;
