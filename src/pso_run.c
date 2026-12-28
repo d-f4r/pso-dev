@@ -25,106 +25,7 @@ int sort_elites(const void* a, const void* b) {
 	return 0;
 }
 
-int TS_cost_func(
-	const int p,
-	const int dim, 
-	const int atomn,
-	const Constants* restrict const_arr,
-	const double* restrict trans_vec,
-	Swarm* swarm,
-	SwarmProperties* swarm_props,
-	Scratch* thread_scratch
-) {
-	int dp = dim * p;
-	int dd = dim * dim * p;
-	int p3 = 3 * p;
-	int p9 = 9 * p;
-
-	// calc energy, gradient, hessian and check for step validity
-	int invalid_step = lennard_jones(CALC_HESS, S(x[dp]), atomn, const_arr, S(e[p]), S(g[dp]), P(H[dd]));
-	if (invalid_step)
-		return 1;
-
-	// calc the squared gradient norm
-	*S(g_norm_sq[p]) = sq_norm(dim, S(g[dp]));
-
-	// ---[ project external modes out ]----------------------------
-	//
-	it_diag(S(x[dp]), atomn, const_arr->weights_vec, P(IT_eigval[p3]), P(IT_eigvec[p9]));
-
-	int intn = int_transformation_gen(
-		dim, atomn, const_arr,
-		trans_vec, R(rot_vec),
-		P(IT_eigvec[p9]),
-		S(x[dp]),
-		P(H[dd]), R(H_mwc),
-		R(v),
-		R(D)
-	);
-	*(P(intn[p])) = intn;
-	double* D_int_t = &R(D[dim * (dim - intn)]);
-
-	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, dim, intn, dim, 1, R(H_mwc), dim, D_int_t, dim, 0, R(H_DT_int), intn);
-	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, intn, intn, dim, 1, D_int_t, dim, R(H_DT_int), intn, 0, R(H_int), intn);
-	//
-	// -------------------------------------------------------------
-
-	// calc hessian eigvals & eigvecs
-	memcpy(P(H_eigvec[dd]), R(H_int), intn * intn * sizeof(double));
-	LAPACKE_dsyev(LAPACK_ROW_MAJOR, 'V', 'U', intn, P(H_eigvec[dd]), intn, P(H_eigval[dp]));
-
-	// ---[ PRFO step ]---------------------------------------------
-	//
-	// calc the prfo step in internal mode dimensions
-	PRFO_step(
-		dim, intn, 1, const_arr,
-		S(g[dp]), P(H_eigval[dp]), P(H_eigvec[dd]),
-		D_int_t,
-		R(g_mwc), R(f),
-		R(k_mode_m), R(i_mode_m),
-		R(prfo_step_int)
-	);
-
-	// convert the step back to dim dimensions
-	cblas_dgemv(CblasRowMajor, CblasTrans, intn, dim, 1, D_int_t, dim, R(prfo_step_int), 1, 0, R(prfo_step), 1);
-	//
-	// -------------------------------------------------------------
-
-	return 0;
-}
-
-int ring_top_lb(int p, int swarm_size, int ringn, int* is_elite, Swarm* swarm) {
-	int lb_idx = p;
-	double lb_f_p = *S(tm_pb_f[p]);
-	for (int n = - ringn; n < ringn + 1; n++) {
-		int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
-		if (idx == p) continue;
-
-		if (!is_elite[idx] && *S(tm_pb_f[idx]) < lb_f_p) {
-			lb_f_p = *S(tm_pb_f[idx]);
-			lb_idx = idx;
-		}
-	}
-
-	return lb_idx;
-}
-
-int dring_top_lb(int p, int swarm_size, int dringn, int* is_elite, Swarm* swarm) {
-	int lb_idx = p;
-	double lb_f_p = *S(tm_pb_f[p]);
-	for (int n = 1; n < dringn + 1; n++) {
-		int idx = (n < 0) ? (p + n + swarm_size) % swarm_size : (p + n) % swarm_size;
-
-		if (!is_elite[idx] && *S(tm_pb_f[idx]) < lb_f_p) {
-			lb_f_p = *S(tm_pb_f[idx]);
-			lb_idx = idx;
-		}
-	}
-
-	return lb_idx;
-}
-
-double score_f(
+double TS_score_func(
 	const int dim,
 	const double e,
 	const double* v,
@@ -237,7 +138,7 @@ void pso_run(PSO_Parameters params) {
 		find_lb = &ring_top_lb;
 		break;
 	default:
-		fprintf(stderr, "Invalid graph topology, exiting.");
+		fprintf(stderr, "Invalid graph topology, exiting.\n");
 		exit(1);
 	}
 	
@@ -319,7 +220,7 @@ void pso_run(PSO_Parameters params) {
 			goto re_init;
 
 		// score particle
-		*S(f[p]) = score_f(dim, *S(e[p]), S(v[dp]), R(prfo_step));
+		*S(f[p]) = TS_score_func(dim, *S(e[p]), S(v[dp]), R(prfo_step));
 	}
 	// update bests
 	memcpy((char*) (swarm->pb_v), (char*) (swarm->v), swarm_mem_size);
@@ -430,7 +331,7 @@ void pso_run(PSO_Parameters params) {
 				continue;
 			}
 
-			*S(f[p]) = score_f(dim, *S(e[p]), S(v[dp]), R(prfo_step));
+			*S(f[p]) = TS_score_func(dim, *S(e[p]), S(v[dp]), R(prfo_step));
 
 			if (*S(f[p]) < *S(tm_pb_f[p])) {
 				// if p is lb or elite then set its velocity (which is 0) equal to the prfo step

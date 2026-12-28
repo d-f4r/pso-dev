@@ -85,4 +85,18 @@ void PRFO_step(
 double calc_avg_sq_cluster_radius(int atomn, int dim, double* x);
 int dissociation_check(int atomn, double* x, double* s2_m, int* adj_m_scr, int* discovered_scr);
 
+int ring_top_lb(int p, int swarm_size, int ringn, int* is_elite, Swarm* swarm);
+int dring_top_lb(int p, int swarm_size, int dringn, int* is_elite, Swarm* swarm);
+
+int TS_cost_func(
+	const int p,
+	const int dim, 
+	const int atomn,
+	const Constants* restrict const_arr,
+	const double* restrict trans_vec,
+	Swarm* swarm,
+	SwarmProperties* swarm_props,
+	Scratch* thread_scratch
+);
+
 #endif

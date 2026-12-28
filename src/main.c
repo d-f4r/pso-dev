@@ -9,14 +9,6 @@
 #include "core_funcs.h"
 #include "universal.h"
 
-void free_atoms(Atoms* atoms) {
-	free(atoms->coords);
-	for (int i = 0; i < atoms->atomn; i++)
-		free(atoms->types[i]);
-	free(atoms->types);
-	free(atoms);
-}
-
 int main(void) {
 
 	mkl_set_threading_layer(MKL_THREADING_SEQUENTIAL);
