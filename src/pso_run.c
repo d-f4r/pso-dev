@@ -28,15 +28,9 @@ int sort_elites(const void* a, const void* b) {
 double TS_score_func(
 	const int dim,
 	const double e,
-	const double* v,
 	const double* prfo_step
 ) {
-	const double* p = prfo_step;
-
-	double v_norm = sqrt(sq_norm(dim, v));
-	double p_norm = sqrt(sq_norm(dim, p));
-	double v_dot_p = dot(dim, v, 1, p, 1);
-	double cos_theta = v_dot_p / (v_norm * p_norm);
+	double p_norm = sqrt(sq_norm(dim, prfo_step));
 
 	return (p_norm * exp(e));
 }
@@ -220,7 +214,7 @@ void pso_run(PSO_Parameters params) {
 			goto re_init;
 
 		// score particle
-		*S(f[p]) = TS_score_func(dim, *S(e[p]), S(v[dp]), R(prfo_step));
+		*S(f[p]) = TS_score_func(dim, *S(e[p]), R(prfo_step));
 	}
 	// update bests
 	memcpy((char*) (swarm->pb_v), (char*) (swarm->v), swarm_mem_size);
@@ -331,7 +325,7 @@ void pso_run(PSO_Parameters params) {
 				continue;
 			}
 
-			*S(f[p]) = TS_score_func(dim, *S(e[p]), S(v[dp]), R(prfo_step));
+			*S(f[p]) = TS_score_func(dim, *S(e[p]), R(prfo_step));
 
 			if (*S(f[p]) < *S(tm_pb_f[p])) {
 				// if p is lb or elite then set its velocity (which is 0) equal to the prfo step
@@ -404,28 +398,28 @@ void pso_run(PSO_Parameters params) {
 	// }
 	// matrix_print_flat("uniqueness matrix:\n", uniqueness_m, swarm_size, swarm_size);
 
-	printf("\nswarm converged to:\n");
-	for (int k = 0; k < swarm_size; k++) {
-		int idx_p = scoreboard[k];
-		int im_freqn = 0;
-		int intn = swarm_props->pb_intn[idx_p];
-		for (int i = 0; i < intn; i++)
-			if (swarm_props->pb_H_eigval[dim * idx_p + i] < 0)
-				im_freqn++;
-		printf("rank %3d (p = %3d): E = %12.8f kj/mol, ||∇E||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %.4E",
-			k + 1,
-			idx_p + 1,
-			swarm->pb_e[idx_p],
-			swarm->pb_g_norm_sq[idx_p],
-			im_freqn,
-			swarm_props->pb_H_eigval[dim * idx_p + 0],
-			swarm->pb_f[idx_p]
-		);
-
-		if (is_elite[idx_p])
-			printf("\t <--- is elite");
-		printf("\n");
-	}
+	// printf("\nswarm converged to:\n");
+	// for (int k = 0; k < swarm_size; k++) {
+	// 	int idx_p = scoreboard[k];
+	// 	int im_freqn = 0;
+	// 	int intn = swarm_props->pb_intn[idx_p];
+	// 	for (int i = 0; i < intn; i++)
+	// 		if (swarm_props->pb_H_eigval[dim * idx_p + i] < 0)
+	// 			im_freqn++;
+	// 	printf("rank %3d (p = %3d): E = %12.8f kj/mol, ||∇E||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %.4E",
+	// 		k + 1,
+	// 		idx_p + 1,
+	// 		swarm->pb_e[idx_p],
+	// 		swarm->pb_g_norm_sq[idx_p],
+	// 		im_freqn,
+	// 		swarm_props->pb_H_eigval[dim * idx_p + 0],
+	// 		swarm->pb_f[idx_p]
+	// 	);
+	//
+	// 	if (is_elite[idx_p])
+	// 		printf("\t <--- is elite");
+	// 	printf("\n");
+	// }
 
 	// sickass print
 	printf(	"\n+===[ RESULTS ]===============================================\n");
@@ -442,11 +436,11 @@ void pso_run(PSO_Parameters params) {
 		printf(
 		   "| particle %4d: E = %12.8f kj/mol, ||∇E||² = %.4E, # of ifreq = %3d, λ₁ = %8.4f, score = %.4E\n",
 			idx_k + 1,
-			swarm->pb_e[idx_k],
-			swarm->pb_g_norm_sq[idx_k],
+			*S(pb_e[idx_k]),
+			*S(pb_g_norm_sq[idx_k]),
 			im_freqn,
-			swarm_props->pb_H_eigval[dim * idx_k + 0],
-			swarm->pb_f[idx_k]
+			*P(pb_H_eigval[dim * idx_k + 0]),
+			*S(pb_f[idx_k])
 		);
 	}
 	printf("+-------------------------------------------------------------\n");

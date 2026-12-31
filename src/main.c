@@ -38,12 +38,12 @@ int main(void) {
 	Mol* guess_geoms = NULL;
 	read_guess_geom(guess_files, &guess_geoms, guessn);
 
-	PSO_Parameters params = {
+	PSO_Parameters pso_params = {
 		.guess_geoms = guess_geoms,
-		.swarm_size = 40,
-		.eliten = params.swarm_size / 2,
+		.swarm_size = 100,
+		.eliten = pso_params.swarm_size / 2,
 		.max_iter = 1500,
-		.seed = 1ULL,
+		.seed = 9876ULL,
 		.x_pert_scalar = 0.50,
 		.v_pert_scalar = 0.20,
 		.g_conv_thresh = 1E-3,
@@ -52,11 +52,21 @@ int main(void) {
 		.graph_top = RING,
 		.neigh_count = 1
 	};
+	OP_Parameters op_params;
+	Coords coord_sets;
+
+	int failed_read = read_in("../input/test_input.in", &op_params, &pso_params, &coord_sets);
+
+	printf("failed_read = %d\n", failed_read);
+	printf("swarm_size = %d\n", pso_params.swarm_size);
+
+	free(guess_geoms);
+	return 0;
 
 	int investigate = 0;
 
 	if (!investigate)
-		pso_run(params);
+		pso_run(pso_params);
 	else
 		test_function(guess_geoms);
 

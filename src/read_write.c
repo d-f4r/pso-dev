@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include "main.h"
 #include "read_write.h"
 
@@ -34,40 +35,6 @@ char** strsplit(char* string_to_split) {
 	return token_arr;
 }
 
-void read_in(char* filename, Atoms* atoms) {
-	FILE* rstream = fopen(filename, "r"); 
-	if (rstream == NULL) {
-		fprintf(stderr, "cant open file\n");
-		exit(1);
-	}
-
-	char line_buffer[BUFFER_SIZE];
-	int atomn = atoi(fgets(line_buffer, sizeof(line_buffer), rstream));
-
-	atoms->atomn = atomn;
-	atoms->coords = malloc(3 * atomn * sizeof(double));
-	atoms->types = malloc(atomn * sizeof(char*));
-
-	fgets(line_buffer, sizeof(line_buffer), rstream);
-
-
-	int current_atom = 0;
-	while (fgets(line_buffer, sizeof(line_buffer), rstream)) {
-		char** token_arr = strsplit(line_buffer);
-
-		atoms->types[current_atom] = token_arr[0];
-		atoms->coords[3 * current_atom] = atof(token_arr[1]);
-		atoms->coords[3 * current_atom + 1] = atof(token_arr[2]);
-		atoms->coords[3 * current_atom + 2] = atof(token_arr[3]);
-
-		for (int i = 1; i < 4; i++)
-			free(token_arr[i]);
-		free(token_arr);
-		current_atom++;
-	}
-	fclose(rstream);
-}
-
 void read_guess_geom(char** files, Mol** guess_mols_out, int guessn) {
 	FILE* rstream = fopen(files[0], "r");
 	if (rstream == NULL) {
@@ -99,7 +66,7 @@ void read_guess_geom(char** files, Mol** guess_mols_out, int guessn) {
 	for (int i = 0; i < guessn; i++) {
 		rstream = fopen(files[i], "r");
 		if (rstream == NULL) {
-			fprintf(stderr, "cant open file\n");
+			fprintf(stderr, "Cant open file %s, exiting.\n", files[i]);
 			exit(1);
 		}
 
@@ -134,29 +101,94 @@ void read_guess_geom(char** files, Mol** guess_mols_out, int guessn) {
 	*guess_mols_out = guess_mols;
 }
 
-// void print_final_geom(char* filename, Swarm* swarm, Atoms* atoms) {
-//
-// 	int filename_buffer = 512;
-// 	char new_filename[filename_buffer];
-// 	int i = 0;
-// 	while (filename[i] != '\0' && filename[i] != '.') {
-// 		new_filename[i] = filename[i];
-// 		i++;
-// 	}
-// 	strcat(new_filename, "_out.gjf");
-//
-// 	FILE* wstream = fopen(new_filename, "w"); 
-// 	if (wstream == NULL) {
-// 		fprintf(stderr, "cant open write file\n");
-// 		exit(1);
-// 	}
-//
-// 	int atomn = atoms->atomn;
-// 	fprintf(wstream, "# hf/3-21g\n\n--\n\n0 1\n");
-// 	for (int i = 0; i < atomn; i++) {
-// 		fprintf(wstream, "%s\t%12.8f\t%12.8f\t%12.8f\n", atoms->types[i], swarm->gbest_x[3 * i], swarm->gbest_x[3 * i + 1], swarm->gbest_x[3 * i + 2]);
-// 	}
-// 	fprintf(wstream, "\n\n");
-// 	fclose(wstream);
-// }
+// ===[ input parser ]==========================================
 
+static char* trim_whitespace(char* s);
+
+typedef enum {
+	BLK_NONE = 0,
+	BLK_OP = 1,
+	BLK_PSO = 2,
+	BLK_COORDS = 3
+} BlockType;
+
+int read_in(char* infile, OP_Parameters* op_params, PSO_Parameters* pso_params, Coords* coord_sets) {
+	
+	FILE* rstream = fopen(infile, "r");
+	if (rstream == NULL) {
+		fprintf(stderr, "Cant open input file, exiting.\n");
+		return -1;
+	}
+
+	BlockType block = BLK_NONE;
+
+	char line[BUFFER_SIZE];
+	while (fgets(line, sizeof(line), rstream)) {
+		char* s = trim_whitespace(line);
+		if (!*s || *s == '#') continue;
+		if (*s == '}') {
+			block = BLK_NONE;
+			continue;
+		}
+
+		char* brace = strchr(s, '{');
+		if (brace) {
+			*brace = '\0';
+			char* block_str = trim_whitespace(s);
+			if (strcmp(block_str, "OP") == 0)
+				block = BLK_OP;
+			else if (strcmp(block_str, "PSO") == 0)
+				block = BLK_PSO;
+			else if (strcmp(block_str, "COORDS") == 0)
+				block = BLK_COORDS;
+			else return -1;
+			continue;
+		}
+
+		char* eqsign = strchr(s, '=');
+		if (!eqsign) return -2;
+		*eqsign = '\0';
+		char* key = trim_whitespace(s);
+		char* val = trim_whitespace(eqsign + 1);
+		printf("block = %d, key = %s, val = %s\n", block, key, val);
+
+		if (block == BLK_OP) {
+			if (strcmp(key, "OPT") == 0) {
+				if (strcmp(val, "MIN") == 0) op_params->opt = MIN;
+				else if (strcmp(val, "TS") == 0) op_params->opt = TS;
+				else return -3;
+			} else if (strcmp(key, "WF") == 0) {
+				if (strcmp(val, "LJ") == 0) op_params->wf = LJ;
+				else if (strcmp(val, "HF") == 0) op_params->wf = HF;
+				else return -4;
+			}
+		} else if (block == BLK_PSO) {
+			if (strcmp(key, "SWARM_SIZE") == 0) pso_params->swarm_size = (int) strtol(val, NULL, 10);
+			else if (strcmp(key, "MAX_ITER") == 0) pso_params->max_iter = (int) strtol(val, NULL, 10);
+			else if (strcmp(key, "SEED") == 0) pso_params->seed = strtoull(val, NULL, 10);
+			else if (strcmp(key, "INIT_X_PERTURB_SCAL") == 0) pso_params->x_pert_scalar = strtod(val, NULL);
+			else if (strcmp(key, "INIT_V_PERTURB_SCAL") == 0) pso_params->v_pert_scalar = strtod(val, NULL);
+			else if (strcmp(key, "KEEP_GUESS") == 0) pso_params->keep_guess = (int) strtol(val, NULL, 10);
+			else if (strcmp(key, "DIMENSIONLESS") == 0) pso_params->dimensionless = (int) strtol(val, NULL, 10);
+			else if (strcmp(key, "GRAPH_TOPOLOGY") == 0) {
+				if (strcmp(val, "RING") == 0) pso_params->graph_top = RING;
+				else if (strcmp(val, "DRING") == 0) pso_params->graph_top = DRING;
+				else return -5;;
+			} else if (strcmp(key, "NEIGH_COUNT") == 0) pso_params->neigh_count = (int) strtol(val, NULL, 10);
+			else return -6;
+		} else continue;
+	}
+
+
+	return 0;
+}
+
+static char* trim_whitespace(char* s) {
+	// merikoi chars einai arnhtikoi kai auto odhgei se arnhtiko indexing
+	// opote 8elei cast se unsigned char. edgecase alla kalo einai na to bazw sto isspace()
+	while(*s && isspace((unsigned char)*s)) s++;
+	size_t n = strlen(s);
+	while(n > 0 && isspace((unsigned char)s[n - 1])) s[--n] = '\0';
+	return s;
+}
+// =============================================================
