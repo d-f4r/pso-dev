@@ -35,7 +35,7 @@ double TS_score_func(
 	return (p_norm * exp(e));
 }
 
-void pso_run(PSO_Parameters params) {
+void pso_run(Parameters params) {
 
 	// ---[ PREREQS ]-----------------------------------------------
 	Mol* guess_geoms = params.guess_geoms;

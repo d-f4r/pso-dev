@@ -24,12 +24,11 @@ typedef enum {
 } WF;
 
 typedef struct {
-	OPT opt;
-	WF wf;
-} OP_Parameters;
+	// op
+	int saddle_idx;
+	WF method;
 
-typedef struct {
-	Mol* guess_geoms;
+	// pso
 	int swarm_size;
 	int max_iter;
 	int eliten;
@@ -41,10 +40,9 @@ typedef struct {
 	int dimensionless;
 	Topology graph_top;
 	int neigh_count;
-} PSO_Parameters;
 
-typedef struct {
+	// input coordinate sets
 	Mol* guess_geoms;
-} Coords;
+} Parameters;
 
 #endif

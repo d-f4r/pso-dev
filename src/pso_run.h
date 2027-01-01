@@ -94,6 +94,6 @@ typedef struct {
 	int* discovered;		// atomn
 } IntScratch;
 
-void pso_run(PSO_Parameters params);
+void pso_run(Parameters params);
 
 #endif

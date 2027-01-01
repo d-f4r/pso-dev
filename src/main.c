@@ -9,64 +9,40 @@
 #include "core_funcs.h"
 #include "universal.h"
 
-int main(void) {
+int main(int argc, char** argv) {
 
 	mkl_set_threading_layer(MKL_THREADING_SEQUENTIAL);
 	omp_set_num_threads(16);
 
-	// int guessn = 12;
-	// char* guess_files[12] = {
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points01.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points02.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points03.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points04.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points05.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points06.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points07.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points08.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points09.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points10.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points11.xyz",
-	// 	"/home/mitsos/Downloads/ts.7/LJ7_ts/points12.xyz",
-	// };
+	Parameters params = {
+		.saddle_idx    = (int) strtol(argv[1], NULL, 10),
+		.method        = (int) strtol(argv[2], NULL, 10),
 
-	int guessn = 1;
-	char* guess_files[1] = {
-		"../input/Ar7_LJ.xyz"
+		.swarm_size    = (int) strtol(argv[3], NULL, 10),
+		.eliten        = (int) strtol(argv[4], NULL, 10),
+		.max_iter      = strtol(argv[5], NULL, 10),
+		.seed          = strtoull(argv[6], NULL, 10),
+		.x_pert_scalar = strtod(argv[7], NULL),
+		.v_pert_scalar = strtod(argv[8], NULL),
+		.g_conv_thresh = strtod(argv[9], NULL),
+		.keep_guess    = (int) strtol(argv[10], NULL, 10),
+		.dimensionless = (int) strtol(argv[11], NULL, 10),
+		.graph_top     = (int) strtol(argv[12], NULL, 10),
+		.neigh_count   = (int) strtol(argv[13], NULL, 10),
 	};
+	// argv[14] is outfile, its handled in the bash script
+
+	int argc_guess_idx = 15;
+	int guessn = argc - argc_guess_idx;
 
 	Mol* guess_geoms = NULL;
-	read_guess_geom(guess_files, &guess_geoms, guessn);
-
-	PSO_Parameters pso_params = {
-		.guess_geoms = guess_geoms,
-		.swarm_size = 100,
-		.eliten = pso_params.swarm_size / 2,
-		.max_iter = 1500,
-		.seed = 9876ULL,
-		.x_pert_scalar = 0.50,
-		.v_pert_scalar = 0.20,
-		.g_conv_thresh = 1E-3,
-		.keep_guess = 0,
-		.dimensionless = 0,
-		.graph_top = RING,
-		.neigh_count = 1
-	};
-	OP_Parameters op_params;
-	Coords coord_sets;
-
-	int failed_read = read_in("../input/test_input.in", &op_params, &pso_params, &coord_sets);
-
-	printf("failed_read = %d\n", failed_read);
-	printf("swarm_size = %d\n", pso_params.swarm_size);
-
-	free(guess_geoms);
-	return 0;
+	read_guess_geom(&argv[argc_guess_idx], &guess_geoms, guessn);
+	params.guess_geoms = guess_geoms;
 
 	int investigate = 0;
 
 	if (!investigate)
-		pso_run(pso_params);
+		pso_run(params);
 	else
 		test_function(guess_geoms);
 

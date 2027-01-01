@@ -9,6 +9,5 @@
 #define ELEMENT_WORKING_SIZE 2
 
 void read_guess_geom(char** files, Mol** guess_mols, int guessn);
-int read_in(char* infile, OP_Parameters* op_params, PSO_Parameters* pso_params, Coords* coord_sets);
 
 #endif
