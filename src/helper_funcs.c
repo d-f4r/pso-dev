@@ -99,44 +99,48 @@ void swarm_alloc(
 	// there are 4 blocks in the swarm struct each of the same memory size
 	size_t block_size = sizeof(Swarm) + swarm_mem;
 
+	size_t p = swarm_size;
+	size_t dp = (size_t) dim * (size_t) swarm_size;
+	size_t dd = (size_t) dim * (size_t) dim * (size_t) swarm_size;
+
 	// ---[ alloc swarm ]-------------------------------------------
 	Swarm* swarm = calloc(1, block_size);
 	if (!swarm) exit(1);
 
 	double* mem = (double*) (swarm + 1);
-	swarm->v						= mem; mem += swarm_size * dim;
-	swarm->x						= mem; mem += swarm_size * dim;
-	swarm->g						= mem; mem += swarm_size * dim;
-	swarm->e						= mem; mem += swarm_size;
-	swarm->g_norm_sq				= mem; mem += swarm_size;
-	swarm->f						= mem; mem += swarm_size;
+	swarm->v						= mem; mem += dp;
+	swarm->x						= mem; mem += dp;
+	swarm->g						= mem; mem += dp;
+	swarm->e						= mem; mem += p;
+	swarm->g_norm_sq				= mem; mem += p;
+	swarm->f						= mem; mem += p;
 	// -------------------------------------------------------------
 
 	// ---[ alloc prev iter swarm ]---------------------------------
-	swarm->tm_v						= mem; mem += swarm_size * dim;
-	swarm->tm_x						= mem; mem += swarm_size * dim;
-	swarm->tm_g						= mem; mem += swarm_size * dim;
-	swarm->tm_e						= mem; mem += swarm_size;
-	swarm->tm_g_norm_sq				= mem; mem += swarm_size;
-	swarm->tm_f						= mem; mem += swarm_size;
+	swarm->tm_v						= mem; mem += dp;
+	swarm->tm_x						= mem; mem += dp;
+	swarm->tm_g						= mem; mem += dp;
+	swarm->tm_e						= mem; mem += p;
+	swarm->tm_g_norm_sq				= mem; mem += p;
+	swarm->tm_f						= mem; mem += p;
 	// -------------------------------------------------------------
 
 	// ---[ alloc pb swarm ]----------------------------------------
-	swarm->pb_v						= mem; mem += swarm_size * dim;
-	swarm->pb_x						= mem; mem += swarm_size * dim;
-	swarm->pb_g						= mem; mem += swarm_size * dim;
-	swarm->pb_e						= mem; mem += swarm_size;
-	swarm->pb_g_norm_sq				= mem; mem += swarm_size;
-	swarm->pb_f						= mem; mem += swarm_size;
+	swarm->pb_v						= mem; mem += dp;
+	swarm->pb_x						= mem; mem += dp;
+	swarm->pb_g						= mem; mem += dp;
+	swarm->pb_e						= mem; mem += p;
+	swarm->pb_g_norm_sq				= mem; mem += p;
+	swarm->pb_f						= mem; mem += p;
 	// -------------------------------------------------------------
 
 	// ---[ alloc prev iter pb swarm ]------------------------------
-	swarm->tm_pb_v						= mem; mem += swarm_size * dim;
-	swarm->tm_pb_x						= mem; mem += swarm_size * dim;
-	swarm->tm_pb_g						= mem; mem += swarm_size * dim;
-	swarm->tm_pb_e						= mem; mem += swarm_size;
-	swarm->tm_pb_g_norm_sq				= mem; mem += swarm_size;
-	swarm->tm_pb_f						= mem; mem += swarm_size;
+	swarm->tm_pb_v						= mem; mem += dp;
+	swarm->tm_pb_x						= mem; mem += dp;
+	swarm->tm_pb_g						= mem; mem += dp;
+	swarm->tm_pb_e						= mem; mem += p;
+	swarm->tm_pb_g_norm_sq				= mem; mem += p;
+	swarm->tm_pb_f						= mem; mem += p;
 	// -------------------------------------------------------------
 
 	*swarm_out = swarm;
@@ -149,9 +153,9 @@ void swarm_alloc(
 	if (!swarm_props) exit(1);
 
 	mem = (double*) (swarm_props + 1);
-	swarm_props->H						= mem; mem += swarm_size * dim * dim;
-	swarm_props->H_eigval				= mem; mem += swarm_size * dim;
-	swarm_props->H_eigvec				= mem; mem += swarm_size * dim * dim;
+	swarm_props->H						= mem; mem += dd;
+	swarm_props->H_eigval				= mem; mem += dp;
+	swarm_props->H_eigvec				= mem; mem += dd;
 	swarm_props->IT_eigval				= mem; mem += swarm_size * 3;
 	swarm_props->IT_eigvec				= mem; mem += swarm_size * 9;
 	long long int* imem = (long long int*) mem;
@@ -162,9 +166,9 @@ void swarm_alloc(
 
 	// ---[ alloc prev iter swarm properties ]----------------------
 	mem = (double*) imem;
-	swarm_props->tm_H					= mem; mem += swarm_size * dim * dim;
-	swarm_props->tm_H_eigval			= mem; mem += swarm_size * dim;
-	swarm_props->tm_H_eigvec			= mem; mem += swarm_size * dim * dim;
+	swarm_props->tm_H					= mem; mem += dd;
+	swarm_props->tm_H_eigval			= mem; mem += dp;
+	swarm_props->tm_H_eigvec			= mem; mem += dd;
 	swarm_props->tm_IT_eigval			= mem; mem += swarm_size * 3;
 	swarm_props->tm_IT_eigvec			= mem; mem += swarm_size * 9;
 	imem = (long long int*) mem;
@@ -173,9 +177,9 @@ void swarm_alloc(
 
 	// ---[ alloc pb swarm properties ]-----------------------------
 	mem = (double*) imem;
-	swarm_props->pb_H					= mem; mem += swarm_size * dim * dim;
-	swarm_props->pb_H_eigval			= mem; mem += swarm_size * dim;
-	swarm_props->pb_H_eigvec			= mem; mem += swarm_size * dim * dim;
+	swarm_props->pb_H					= mem; mem += dd;
+	swarm_props->pb_H_eigval			= mem; mem += dp;
+	swarm_props->pb_H_eigvec			= mem; mem += dd;
 	swarm_props->pb_IT_eigval			= mem; mem += swarm_size * 3;
 	swarm_props->pb_IT_eigvec			= mem; mem += swarm_size * 9;
 	imem = (long long int*) mem;
@@ -184,9 +188,9 @@ void swarm_alloc(
 
 	// ---[ alloc prev iter pb swarm properties ]-------------------
 	mem = (double*) imem;
-	swarm_props->tm_pb_H					= mem; mem += swarm_size * dim * dim;
-	swarm_props->tm_pb_H_eigval				= mem; mem += swarm_size * dim;
-	swarm_props->tm_pb_H_eigvec				= mem; mem += swarm_size * dim * dim;
+	swarm_props->tm_pb_H					= mem; mem += dd;
+	swarm_props->tm_pb_H_eigval				= mem; mem += dp;
+	swarm_props->tm_pb_H_eigvec				= mem; mem += dd;
 	swarm_props->tm_pb_IT_eigval			= mem; mem += swarm_size * 3;
 	swarm_props->tm_pb_IT_eigvec			= mem; mem += swarm_size * 9;
 	imem = (long long int*) mem;
@@ -203,7 +207,7 @@ void kabsch_alloc(
 ) {
 	// alloc the mem kabsch needs for each particle
 	size_t per_particle_mem = (48 + dim) * sizeof(double);
-	size_t block_size = swarm_size * (sizeof(Kabsch_Arrays) + per_particle_mem);
+	size_t block_size = (size_t) swarm_size * (sizeof(Kabsch_Arrays) + per_particle_mem);
 	Kabsch_Arrays* kabsch_block = calloc(1, block_size);
 	if (!kabsch_block) exit(1);
 
@@ -225,9 +229,11 @@ void kabsch_alloc(
 void scratch_alloc(int swarm_size, int dim, int atomn, Scratch** scratch_out, IntScratch** int_scratch_out) {
 	int max_threads = omp_get_max_threads();
 
-	size_t general_mem = dim * sizeof(double);
-	size_t vibana_mem = (3 * dim * dim + (dim - 5) * (dim - 5) + 3 * dim + (6 + dim) * dim) * sizeof(double);
-	size_t prfo_mem = (2 * dim + 9 + (dim - 5 - 2 + 1) * (dim - 5 - 2 + 1) + dim - 5 + dim) * sizeof(double);
+	size_t d = dim;
+
+	size_t general_mem = d * sizeof(double);
+	size_t vibana_mem = (3 * d * d + (d - 5) * (d - 5) + 3 * d + (6 + d) * d) * sizeof(double);
+	size_t prfo_mem = (2 * d + 9 + (d - 5 - 2 + 1) * (d - 5 - 2 + 1) + d - 5 + d) * sizeof(double);
 	size_t block_size = max_threads * (sizeof(Scratch) + general_mem + vibana_mem + prfo_mem);
 	Scratch* scratch = malloc(block_size);
 	if (!scratch) exit(1);
@@ -235,21 +241,21 @@ void scratch_alloc(int swarm_size, int dim, int atomn, Scratch** scratch_out, In
 	double* mem = (double*) (scratch + max_threads);
 	for (int t = 0; t < max_threads; t++) {
 		Scratch* thread_scratch = &scratch[t];
-		thread_scratch->com = mem; 	mem += dim;
+		thread_scratch->com = mem; 	mem += d;
 
-		thread_scratch->H_mwc = mem; 			mem += dim * dim;
-		thread_scratch->D = mem; 				mem += dim * dim;
-		thread_scratch->H_DT_int = mem; 		mem += dim * dim;
-		thread_scratch->H_int = mem; 			mem += (dim - 5) * (dim - 5);
-		thread_scratch->rot_vec = mem; 			mem += 3 * dim;
-		thread_scratch->v = mem; 				mem += (6 + dim) * dim;
+		thread_scratch->H_mwc = mem; 			mem += d * d;
+		thread_scratch->D = mem; 				mem += d * d;
+		thread_scratch->H_DT_int = mem; 		mem += d * d;
+		thread_scratch->H_int = mem; 			mem += (d - 5) * (d - 5);
+		thread_scratch->rot_vec = mem; 			mem += 3 * d;
+		thread_scratch->v = mem; 				mem += (6 + d) * d;
 
-		thread_scratch->g_mwc = mem; 			mem += dim;
-		thread_scratch->f = mem;	 			mem += dim;
+		thread_scratch->g_mwc = mem; 			mem += d;
+		thread_scratch->f = mem;	 			mem += d;
 		thread_scratch->k_mode_m = mem;			mem += 3 * 3;
-		thread_scratch->i_mode_m = mem;			mem += (dim - 5 - 2 + 1) * (dim - 5 - 2 + 1);
-		thread_scratch->prfo_step_int = mem;	mem += dim - 5;
-		thread_scratch->prfo_step = mem;		mem += dim;
+		thread_scratch->i_mode_m = mem;			mem += (d - 5 - 2 + 1) * (d - 5 - 2 + 1);
+		thread_scratch->prfo_step_int = mem;	mem += d - 5;
+		thread_scratch->prfo_step = mem;		mem += d;
 	}
 
 	*scratch_out = scratch;
@@ -279,8 +285,8 @@ void update_particle_pb(
 	SwarmProperties* swarm_props
 ) {
 	// copy the particles values into its pbest
-	int dp = dim * p;
-	int dd = dim * dim * p;
+	size_t dp = dim * p;
+	size_t dd = dim * dim * p;
 
 	size_t big_size = dim * particle_size;
 
@@ -307,8 +313,8 @@ void restore_particle(
 	SwarmProperties* swarm_props
 ) {
 	// copy the particles values into its pbest
-	int dp = dim * p;
-	int dd = dim * dim * p;
+	size_t dp = dim * p;
+	size_t dd = dim * dim * p;
 
 	size_t big_size = dim * particle_size;
 

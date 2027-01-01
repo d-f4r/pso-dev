@@ -108,8 +108,8 @@ void pso_run(Parameters params) {
 
 	// get the block size of each swarm and swarm_prop memory block
 	// in order to use only one memcpy when updating pbs and prev iter arrays
-	size_t swarm_mem_size = swarm_size * (3 * dim + 3) * sizeof(double);
-	size_t swarm_props_mem_size = swarm_size * ((2 * dim * dim + dim + 12) * sizeof(double) + sizeof(long long int));
+	size_t swarm_mem_size = (size_t) swarm_size * ((size_t) 3 * dim + 3) * sizeof(double);
+	size_t swarm_props_mem_size = (size_t) swarm_size * (((size_t) 2 * dim * dim + dim + 12) * sizeof(double) + sizeof(long long int));
 
 	// ---[ RNG init ]----------------------------------------------
 	pcg32_random_t swarm_rng_ptrs[swarm_mem_size];
@@ -161,10 +161,10 @@ void pso_run(Parameters params) {
 	#pragma omp parallel for schedule(guided, 2)
 	for (int p = 0; p < swarm_size; p++) {
 
-		int dp = dim * p;
-		int dd = dim * dim * p;
-		int p3 = 3 * p;
-		int p9 = 9 * p;
+		size_t dp = dim * p;
+		size_t dd = dim * dim * p;
+		size_t p3 = 3 * p;
+		size_t p9 = 9 * p;
 
 		// handle which geom the guess starts from and whether to perturb it or not
 		int guess_idx_p = p * guessn / swarm_size;
@@ -256,8 +256,6 @@ void pso_run(Parameters params) {
 
 		double c1 = a1 * phi;
 		double c2 = a2 * phi;
-		// double c1 = 1.49445;
-		// double c2 = 1.49445;
 
 		// store prev iter
 		memcpy((char*) (swarm->tm_v), (char*) (swarm->v), swarm_mem_size);

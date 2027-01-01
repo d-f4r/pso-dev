@@ -6,15 +6,12 @@
 #include "read_write.h"
 #include "pso_run.h"
 #include "test.h"
-#include "core_funcs.h"
-#include "universal.h"
 
 #define ARGV_IDX (1 + __COUNTER__)
 
 int main(int argc, const char** argv) {
 
 	mkl_set_threading_layer(MKL_THREADING_SEQUENTIAL);
-	omp_set_num_threads(16);
 
 	// setup input
 	Parameters params = {
@@ -44,10 +41,10 @@ int main(int argc, const char** argv) {
 	Mol* guess_geoms = NULL;
 	int failed_read = read_guess(&argv[argc_guess_idx], guessn, &guess_geoms);
 	if (failed_read) {
-		fprintf(stderr, "Failed to read guess geometry, exiting\n");
+		fprintf(stderr, "Failed to read guess geometry, exiting.\n");
 		return 1;
 	}
-	// the read func, for files with the elements missing sets them as X,
+	// missing elements during the .xyz file read are set to X
 	// so set the dimensionless flag to 1 to force a dimensionless calc
 	params.guess_geoms = guess_geoms;
 	if (guess_geoms->types[0] == 'X')

@@ -2,7 +2,6 @@
 #define READ_WRITE_H
 
 #include "main.h"
-#include "pso_run.h"
 
 #define BUFFER_SIZE 512
 #define ATOM_TYPE_BUFFER 3
