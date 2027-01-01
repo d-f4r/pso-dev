@@ -9,35 +9,49 @@
 #include "core_funcs.h"
 #include "universal.h"
 
-int main(int argc, char** argv) {
+#define ARGV_IDX (1 + __COUNTER__)
+
+int main(int argc, const char** argv) {
 
 	mkl_set_threading_layer(MKL_THREADING_SEQUENTIAL);
 	omp_set_num_threads(16);
 
+	// setup input
 	Parameters params = {
-		.saddle_idx    = (int) strtol(argv[1], NULL, 10),
-		.method        = (int) strtol(argv[2], NULL, 10),
+		.saddle_idx    = (int) strtol(argv[ARGV_IDX], NULL, 10),
+		.method        = (int) strtol(argv[ARGV_IDX], NULL, 10),
 
-		.swarm_size    = (int) strtol(argv[3], NULL, 10),
-		.eliten        = (int) strtol(argv[4], NULL, 10),
-		.max_iter      = strtol(argv[5], NULL, 10),
-		.seed          = strtoull(argv[6], NULL, 10),
-		.x_pert_scalar = strtod(argv[7], NULL),
-		.v_pert_scalar = strtod(argv[8], NULL),
-		.g_conv_thresh = strtod(argv[9], NULL),
-		.keep_guess    = (int) strtol(argv[10], NULL, 10),
-		.dimensionless = (int) strtol(argv[11], NULL, 10),
-		.graph_top     = (int) strtol(argv[12], NULL, 10),
-		.neigh_count   = (int) strtol(argv[13], NULL, 10),
+		.swarm_size    = (int) strtol(argv[ARGV_IDX], NULL, 10),
+		.eliten        = (int) strtol(argv[ARGV_IDX], NULL, 10),
+		.max_iter      = strtol(argv[ARGV_IDX], NULL, 10),
+		.seed          = strtoull(argv[ARGV_IDX], NULL, 10),
+		.x_pert_scalar = strtod(argv[ARGV_IDX], NULL),
+		.v_pert_scalar = strtod(argv[ARGV_IDX], NULL),
+		.g_conv_thresh = strtod(argv[ARGV_IDX], NULL),
+		.keep_guess    = (int) strtol(argv[ARGV_IDX], NULL, 10),
+		.dimensionless = (int) strtol(argv[ARGV_IDX], NULL, 10),
+		.graph_top     = (int) strtol(argv[ARGV_IDX], NULL, 10),
+		.neigh_count   = (int) strtol(argv[ARGV_IDX], NULL, 10),
 	};
-	// argv[14] is outfile, its handled in the bash script
+	// skip one count for the outfile thats handled by the script
+	(void) ARGV_IDX;
 
-	int argc_guess_idx = 15;
+	// calculate the input file count
+	int argc_guess_idx = ARGV_IDX;
 	int guessn = argc - argc_guess_idx;
 
+	// read the file(s)
 	Mol* guess_geoms = NULL;
-	read_guess_geom(&argv[argc_guess_idx], &guess_geoms, guessn);
+	int failed_read = read_guess(&argv[argc_guess_idx], guessn, &guess_geoms);
+	if (failed_read) {
+		fprintf(stderr, "Failed to read guess geometry, exiting\n");
+		return 1;
+	}
+	// the read func, for files with the elements missing sets them as X,
+	// so set the dimensionless flag to 1 to force a dimensionless calc
 	params.guess_geoms = guess_geoms;
+	if (guess_geoms->types[0] == 'X')
+		params.dimensionless = 1;
 
 	int investigate = 0;
 

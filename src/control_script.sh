@@ -26,9 +26,9 @@ neigh_count=1
 
 # --[ PATHING ]------------------------------------------------
 outfile=
-guess_path=(\
-	"./../input/M1_LJ7.xyz"\
-	"./../input/M2_LJ7.xyz"\
+guess_path=(
+	"./../input/M1_LJ7.xyz"
+	# "./../input/M2_LJ7.xyz"
 )
 
 # =============================================================

@@ -5,99 +5,111 @@
 #include "main.h"
 #include "read_write.h"
 
-char** strsplit(char* string_to_split) {
 
-	char **token_arr = malloc(4 * sizeof(char *));
-	if (!token_arr) {
-		fprintf(stderr, "cant malloc token array\n");
-		exit(EXIT_FAILURE);
-	}
+int read_guess(const char** files, const int guessn, Mol** guess_mols_out) {
 
-	const char *delimiter = " \t\n";
-	int token_count = 0;
+	if (!files || !guess_mols_out) return -1;
 
-	char *token = strtok(string_to_split, delimiter);
-
-	while (token != NULL && token_count < 4) {
-		token_arr[token_count] = strdup(token); // prepei na ka8aristei auto meta
-		token = strtok(NULL, delimiter);
-		token_count++;
-	}
-
-	if (token_count < 4) {
-		fprintf(stderr, "found %d tokens\n", token_count);
-		for (int i = 0; i < token_count; i++)
-			free(token_arr[i]);
-		free(token_arr);
-		exit(EXIT_FAILURE);
-	}
-
-	return token_arr;
-}
-
-void read_guess_geom(char** files, Mol** guess_mols_out, int guessn) {
 	FILE* rstream = fopen(files[0], "r");
-	if (rstream == NULL) {
-		fprintf(stderr, "cant open file\n");
-		exit(1);
+	if (!rstream) {
+		fprintf(stderr, "Cant open file %s, exiting.\n", files[0]);
+		return -1;
 	}
 
-	const char* delimiter = " \t\n";
-
+	// read the 1st line of the 1st xyz file to get the atom count.
+	// this assumes all other files have the same atom count
 	char line_buffer[BUFFER_SIZE];
-	// all guesses need to have the same atom count
-	int atomn = atoi(fgets(line_buffer, sizeof(line_buffer), rstream));
-	fclose(rstream);
+	if (!fgets(line_buffer, sizeof(line_buffer), rstream)) {
+		fclose(rstream);
+		return -1;
+	} fclose(rstream);
 
-	size_t per_guess_mem = atomn * (ATOM_TYPE_BUFFER * sizeof(char) + 3 * sizeof(double));
-	Mol* guess_mols = malloc(sizeof(Mol) + guessn * per_guess_mem);
-	if (!guess_mols) exit(1);
+	char* str_end = NULL;
+	long int atomn_l = strtol(line_buffer, &str_end, 10);
+	if (str_end == line_buffer || atomn_l <= 0) return -1;
+	int atomn = (int) atomn_l;
+
+	// allocate the memory block & set up the pointers
+	size_t coords_byten = (size_t) guessn * (size_t) atomn * 3U;
+	size_t types_byten = (size_t) guessn * (size_t) atomn * (size_t) ATOM_TYPE_BUFFER;
+	size_t block_size = sizeof(Mol) + coords_byten * sizeof(double) + types_byten * sizeof(char);
+	Mol* guess_mols = malloc(block_size);
+	if (!guess_mols) return -1;;
 
 	guess_mols->atomn = atomn;
 	guess_mols->guessn = guessn;
+	double* coords = (double*)(guess_mols + 1);
+	char* types = (char*)(coords + coords_byten);
+	guess_mols->coords = coords;
+	guess_mols->types = types;
 
-	double* mem = (double*)(guess_mols + 1);
-	guess_mols->coords = mem;		mem += 3 * atomn * guessn;
+	// zero out the type array
+	memset(types, 0, types_byten * sizeof(char));
 
-	char* cmem = (char*) mem;
-	guess_mols->types = cmem;		cmem += atomn * guessn * ATOM_TYPE_BUFFER;
+	// format the sscanf strings
+	char format[32];
+	snprintf(format, sizeof(format), " %%%ds %%lf %%lf %%lf", ELEMENT_WORKING_SIZE);
 
-
+	// file loop
 	for (int i = 0; i < guessn; i++) {
 		rstream = fopen(files[i], "r");
-		if (rstream == NULL) {
+		if (!rstream) {
 			fprintf(stderr, "Cant open file %s, exiting.\n", files[i]);
-			exit(1);
+			free(guess_mols);
+			return -1;
 		}
 
-		// skip first 2 lines
-		fgets(line_buffer, sizeof(line_buffer), rstream);
-		fgets(line_buffer, sizeof(line_buffer), rstream);
+		// skip atom count line and blank line
+		if (!fgets(line_buffer, sizeof(line_buffer), rstream) || !fgets(line_buffer, sizeof(line_buffer), rstream)) {
+			fclose(rstream);
+			free(guess_mols);
+			return -1;
+		}
 
 		// begin read
 		int current_atom = 0;
-		while(fgets(line_buffer, sizeof(line_buffer), rstream)) {
+		while (fgets(line_buffer, sizeof(line_buffer), rstream)) {
+			char elem[ATOM_TYPE_BUFFER] = {0};
+			double x, y, z;
 
-			// get the first token
-			char* splice = strtok(line_buffer, delimiter);
-
-			// atom types are handled manually so zero out the array first just to be sure
-			for (int c = 0; c < ATOM_TYPE_BUFFER; c++)
-				guess_mols->types[atomn * ATOM_TYPE_BUFFER * i + ATOM_TYPE_BUFFER * current_atom + c] = '\0';
-
-			// then copy the first 2 characters of each atoms element into the array
-			for (int c = 0; c < ELEMENT_WORKING_SIZE; c++)
-				guess_mols->types[atomn * ATOM_TYPE_BUFFER * i + ATOM_TYPE_BUFFER * current_atom + c] = splice[c];
-			// this way a ton of mallocs are saved from strdup but indexing needs to be done using the definition
-
-			for (int j = 0; j < 3; j++) {
-				splice = strtok(NULL, delimiter);
-				guess_mols->coords[3 * atomn * i + 3 * current_atom + j] = atof(splice);
+			// check whether the line has an element string or not
+			unsigned char* elem_str = NULL;
+			int digit_found = 0;
+			for (unsigned char* s = (unsigned char*) line_buffer; *s && *s != '\n'; s++) {
+				if (isalpha(*s)) {
+					if (digit_found) break;
+					else { elem_str = s; break; }
+				} else if (isdigit(*s)) digit_found = 1;
 			}
+
+			// match the format and get the values
+			if (elem_str) {
+				if (sscanf(line_buffer, format, elem, &x, &y, &z) != 4)
+					continue;
+			} else {
+				if(sscanf(line_buffer, " %lf %lf %lf", &x, &y, &z) != 3)
+					continue;
+				elem[0] = 'X';
+			}
+
+			// assign the chars
+			for (int c = 0; c < ELEMENT_WORKING_SIZE; c++)
+				guess_mols->types[atomn * ATOM_TYPE_BUFFER * i + ATOM_TYPE_BUFFER * current_atom + c] = elem[c];
+			// assign the coords
+			guess_mols->coords[3 * atomn * i + 3 * current_atom + 0] = x;
+			guess_mols->coords[3 * atomn * i + 3 * current_atom + 1] = y;
+			guess_mols->coords[3 * atomn * i + 3 * current_atom + 2] = z;
+
 			current_atom++;
 		}
 		fclose(rstream);
+		if (current_atom != atomn) {
+			free(guess_mols);
+			return -1;
+		}
 	}
-	*guess_mols_out = guess_mols;
-}
 
+	*guess_mols_out = guess_mols;
+
+	return 0;
+}

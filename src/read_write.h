@@ -8,6 +8,6 @@
 #define ATOM_TYPE_BUFFER 3
 #define ELEMENT_WORKING_SIZE 2
 
-void read_guess_geom(char** files, Mol** guess_mols, int guessn);
+int read_guess(const char** files, const int guessn, Mol** guess_mols_out);
 
 #endif
