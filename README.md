@@ -31,15 +31,14 @@ particles θα είναι καλύτερα διασκορπισμένα στον
 όρο ενέργειας γιατί τα άλλα δύο από μόνα τους δεν αποτρέπουν τη διάσπαση του cluster.
 Ένα απλό εσωτερικό γινόμενο μεταξύ της ταχύτητας και του PRFO βήματος δεν αρκεί μιας
 αυτό που θέλω είναι το εξής: 
-($\mathbf{v} \to \text{ velocity} $, $ \mathbf{p} \to \text{ PRFO step}$)  
+($\mathbf{v} \to \text{ velocity} $, $\mathbf{p} \to \text{ PRFO step}$)  
 - $\|\mathbf{v}\|, \|\mathbf{p}\| \gg \epsilon \to \cos\theta$
 - $\|\mathbf{v}\| = 0, \|\mathbf{p}\| \neq 0 \to 0$
 - $\|\mathbf{v}\| \neq 0, \|\mathbf{p}\| = 0 \to 1$
 - $\|\mathbf{v}\| = 0, \|\mathbf{p}\| = 0 \to 1$
+
 Μια συνάρτηση που να ικανοποιεί αυτές τις συνθήκες είναι η εξής:
-$$
-f(\mathbf{v}, \mathbf{p}) = g(\mathbf{v}) g(\mathbf{p}) \cos\theta + 1 - g(\mathbf{p}), \quad g(\mathbf{x}) = \frac{\| x \|^2}{\| x \|^2 + \epsilon}
-$$
+$$f(\mathbf{v}, \mathbf{p}) = g(\mathbf{v}) g(\mathbf{p}) \cos\theta + 1 - g(\mathbf{p}), \quad g(\mathbf{x}) = \frac{\| x \|^2}{\| x \|^2 + \epsilon}$$
 
 Και τελικά το σκορ θα δίνεται από την σχέση: $\|\mathbf{p}\| e^{E} (2 - f(\mathbf{v}, \mathbf{p}))$,
 χωρίς βέβαια να καταφέρω να το κάνω να συγκλίνει στις μεταβατικές καταστάσεις.
