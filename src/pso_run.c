@@ -77,7 +77,7 @@ void pso_run(Parameters params) {
 	const int explor_iter_max = 1000;
 	const int explor_iter = (max_iter < explor_iter_max) ? max_iter : explor_iter_max;
 
-	const double similarity_thresh = 1E-6 * mean_mass * mean_sigma * mean_sigma;
+	const double similarity_thresh = 1E-5 * mean_mass * mean_sigma * mean_sigma;
 
 	// -------------------------------------------------------------
 

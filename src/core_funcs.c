@@ -331,12 +331,12 @@ void it_diag(const double* x_p, const int atomn, const double* weights_vec, doub
 
 int it_similarity(double* it_eigvals1, double* it_eigvals2, double thresh) {
 	for (int i = 0; i < 3; i++) {
-		double rel_diff = (it_eigvals1[i] - it_eigvals2[i]);// / (0.5 * (it_eigvals1[i] + it_eigvals2[i]) + 1E-12);
-		double sq_rel_diff = rel_diff * rel_diff;
-		if (sq_rel_diff < thresh)
-			return 1;
+		double diff = (it_eigvals1[i] - it_eigvals2[i]);
+		double sq_diff = diff * diff;
+		if (sq_diff > thresh)
+			return 0;
 	}
-	return 0;
+	return 1;
 }
 
 
